@@ -30,6 +30,34 @@ Under the hood the agent runs one JavaScript script per call (`baton run`), and 
 
 Requirements: macOS on Apple Silicon and Google Chrome in `/Applications`.
 
+Run this in Terminal:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/GA-MO/baton/main/install.sh | bash
+```
+
+[`install.sh`](install.sh) downloads the latest `Baton.dmg`, quits Baton if it is running, copies Baton to `/Applications`, clears its quarantine flag and opens it. Then it runs the app's own `baton setup --cli` for the coding agents it finds (Claude Code, Codex, Cursor), adds `~/.local/bin` to your PATH in `~/.zprofile` if a new terminal would not find `baton`, and ends with `baton agents` and `baton status`. It leaves Claude Desktop alone and never imports sign-ins or reads your Chrome profile. If a step fails, it stops and says which step and what to do next. Run it again to update; once Baton is current, it changes nothing.
+
+When Baton has never imported your sign-ins, three steps are left for you in the onboarding window: choose the Chrome profile, choose the sites, and import. They decide which of your accounts an agent can reach, so Baton leaves them to you. The window's last step, Agents, checks Claude Desktop when it finds it. Keep it checked to connect Claude Desktop the recommended way, or uncheck it if you don't use Claude Desktop or will install its extension instead; [Claude Desktop, chat](#claude-desktop-chat) has both ways, and you use one.
+
+### Install with your agent
+
+Paste this prompt into Claude Code, Codex or Cursor:
+
+```text
+Install Baton on this Mac by running this command once:
+curl -fsSL https://raw.githubusercontent.com/GA-MO/baton/main/install.sh | bash
+It succeeded only if its output has a line that starts "Baton is installed".
+If not, stop and show me its output; do not try another way. If
+your sandbox blocks it, ask me to approve running that same command outside the
+sandbox. Do not run baton import and do not read my Chrome profile. When it
+finishes, show me the baton agents and baton status output it printed, and tell
+me what it says is left for me in Baton's onboarding window and why. If it
+added ~/.local/bin to my PATH, tell me to open a new terminal and restart you.
+```
+
+### Install by hand
+
 1. Download [`Baton.dmg`](https://github.com/GA-MO/baton/releases/latest/download/Baton.dmg) from the latest release, open it and drag Baton to Applications.
 2. Baton has no Developer ID signature and is not notarized, so macOS blocks a downloaded copy. Clear the quarantine flag once:
 
