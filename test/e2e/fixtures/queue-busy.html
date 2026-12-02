@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Queue</title></head>
+<body>
+  <!-- The review queue with a cross-site ad frame that stops answering for 4 s after a Delete, so the
+       snapshot at the end of the run that deleted cannot finish in time. -->
+  <h1>Review queue</h1>
+  <main id="queue"></main>
+  <iframe id="ad" title="Ad"></iframe>
+  <script>
+    const ad = document.getElementById("ad");
+    ad.src = `http://localhost:${location.port}/busy-frame.html`;
+    const items = ["Report A", "Report B", "Report C"];
+    window.deleted = [];
+    const show = () => {
+      document.getElementById("queue").innerHTML = `<section aria-label="Item"><h2>${items[0]}</h2><button>Delete</button></section>`;
+      document.querySelector("#queue button").onclick = () => {
+        window.deleted.push(items.shift());
+        show();
+        ad.contentWindow.postMessage("busy", "*");
+      };
+    };
+    show();
+  </script>
+</body>
+</html>

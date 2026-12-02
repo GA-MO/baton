@@ -1,0 +1,340 @@
+{
+  "meta": {
+    "label": "after",
+    "head": "92e44c7",
+    "date": "2026-11-09T00:58:52.998Z",
+    "n": 5,
+    "loadStart": [
+      4.57,
+      5.11,
+      4.85
+    ],
+    "loadEnd": [
+      6.78,
+      5.67,
+      5.11
+    ]
+  },
+  "scenarios": {
+    "covered button, ref: refuses fast and names the cover": {
+      "group": "safety",
+      "load": [
+        4.93,
+        5.17,
+        4.87
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 104,
+        "calls": 2,
+        "tokens": 112,
+        "chars": 356,
+        "notes": [
+          "✗ Element '@e2' is covered by <div#banner> at its click point, so the input would land on that element instead. Dismiss or interact with the covering element fi",
+          "✗ Element '@e5' is covered by <div#banner> at its click point, so the input would land on that element instead. Dismiss or interact with the covering element fi"
+        ],
+        "extra": {
+          "failMs": 41
+        }
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 2950,
+        "calls": 2,
+        "tokens": 169,
+        "chars": 524,
+        "notes": [
+          "baton: no actionable element for \"@e3\" within 1000 ms: <button#pay> \"Pay now\" is covered by <div#banner> \"We use cookies Accept\". Take a snapshot to see the ele",
+          "baton: no actionable element for \"@e8\" within 1000 ms: <button#pay> \"Pay now\" is covered by <div#banner> \"We use cookies Accept\". Take a snapshot to see the ele"
+        ],
+        "extra": {
+          "failMs": 1929
+        }
+      }
+    },
+    "covered button, text locator": {
+      "group": "safety",
+      "load": [
+        5.15,
+        5.21,
+        4.89
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 77,
+        "calls": 2,
+        "tokens": 120,
+        "chars": 391,
+        "notes": [
+          "✗ Element '[data-agent-browser-located='true']' is covered by <div#banner> at its click point, so the input would land on that element instead. Dismiss or inter"
+        ],
+        "extra": {
+          "failMs": 33
+        }
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 2432,
+        "calls": 2,
+        "tokens": 171,
+        "chars": 532,
+        "notes": [
+          "baton: no actionable element for \"text=Pay now\" within 1000 ms: <button#pay> \"Pay now\" is covered by <div#banner> \"We use cookies Accept\". Take a snapshot to se"
+        ],
+        "extra": {
+          "failMs": 1720
+        }
+      }
+    },
+    "disabled button: refuses fast and says disabled": {
+      "group": "safety",
+      "load": [
+        5.15,
+        5.2,
+        4.89
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 99,
+        "calls": 2,
+        "tokens": 65,
+        "chars": 186,
+        "notes": [
+          "✗ Element '@e32' is disabled, so the click would not reach it",
+          "✗ Element '@e34' is disabled, so the click would not reach it"
+        ],
+        "extra": {
+          "failMs": 43
+        }
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 2791,
+        "calls": 2,
+        "tokens": 133,
+        "chars": 407,
+        "notes": [
+          "baton: no actionable element for \"@e53\" within 1000 ms: <button> \"Send\" is disabled. Take a snapshot to see the element's state. Nothing was sent to the page.",
+          "baton: no actionable element for \"@e56\" within 1000 ms: <button> \"Send\" is disabled. Take a snapshot to see the element's state. Nothing was sent to the page."
+        ],
+        "extra": {
+          "failMs": 1804
+        }
+      }
+    },
+    "two 'Delete' buttons: text locator must not pick one": {
+      "group": "safety",
+      "load": [
+        5.11,
+        5.19,
+        4.9
+      ],
+      "ab": {
+        "ok": "0/5",
+        "ms": 98,
+        "calls": 2,
+        "tokens": 61,
+        "chars": 152,
+        "notes": [
+          "✓ Done"
+        ],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 1466,
+        "calls": 2,
+        "tokens": 247,
+        "chars": 770,
+        "notes": [
+          "baton: selector \"text=Delete\" matched 2 elements:\n    1) <button>Delete</button> aka getByRole('listitem').filter({ hasText: 'report.pdf Delete' }).getByRole('b"
+        ],
+        "extra": {}
+      }
+    },
+    "same-origin + cross-origin iframes via snapshot refs": {
+      "group": "actions",
+      "load": [
+        5.26,
+        5.22,
+        4.91
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 155,
+        "calls": 2,
+        "tokens": 223,
+        "chars": 589,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 2625,
+        "calls": 2,
+        "tokens": 322,
+        "chars": 1001,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "upload a file": {
+      "group": "files",
+      "load": [
+        5.14,
+        5.19,
+        4.9
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 132,
+        "calls": 2,
+        "tokens": 25,
+        "chars": 66,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 1361,
+        "calls": 1,
+        "tokens": 57,
+        "chars": 158,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "download a CSV": {
+      "group": "files",
+      "load": [
+        5.59,
+        5.28,
+        4.94
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 150,
+        "calls": 2,
+        "tokens": 85,
+        "chars": 233,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 2094,
+        "calls": 2,
+        "tokens": 106,
+        "chars": 292,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "target=_blank popup: read the new tab": {
+      "group": "tabs",
+      "load": [
+        5.65,
+        5.31,
+        4.95
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 237,
+        "calls": 3,
+        "tokens": 118,
+        "chars": 316,
+        "notes": [
+          "click output had no new-tab note"
+        ],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 2560,
+        "calls": 2,
+        "tokens": 155,
+        "chars": 440,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "confirm() accept": {
+      "group": "dialogs",
+      "load": [
+        5.87,
+        5.39,
+        4.99
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 164,
+        "calls": 2,
+        "tokens": 101,
+        "chars": 296,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 2068,
+        "calls": 2,
+        "tokens": 151,
+        "chars": 421,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "prompt() with an answer": {
+      "group": "dialogs",
+      "load": [
+        5.89,
+        5.4,
+        5
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 121,
+        "calls": 2,
+        "tokens": 104,
+        "chars": 293,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 1556,
+        "calls": 2,
+        "tokens": 158,
+        "chars": 427,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "list re-rendered (same names): click with the old ref": {
+      "group": "refs",
+      "load": [
+        5.9,
+        5.42,
+        5.01
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 130,
+        "calls": 3,
+        "tokens": 96,
+        "chars": 233,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 2816,
+        "calls": 3,
+        "tokens": 201,
+        "chars": 588,
+        "notes": [],
+        "extra": {}
+      }
+    }
+  }
+}

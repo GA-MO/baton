@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Frames</title></head>
+<body>
+  <!-- localhost is another site than 127.0.0.1, so Chrome runs this frame in a process of its own. -->
+  <h1>Frames</h1>
+  <iframe id="cross" title="Cross-site"></iframe>
+  <script>document.getElementById("cross").src = `http://localhost:${location.port}/page2.html`;</script>
+</body>
+</html>

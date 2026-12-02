@@ -1,0 +1,360 @@
+// Sends the user's opens of Google Chrome on to their own Chrome, and gives the front back when the agent
+// Chrome takes it by itself, for as long as one agent Chrome runs.
+//   osascript -l JavaScript redirect-opens.jxa <agent chrome pid> <chrome app path> <debugging port> <raised marker>
+// To Launch Services the agent Chrome is Google Chrome, and an open goes to the instance that started
+// first (measured: also when the user's own Chrome runs). So a Dock click, a Spotlight or Finder open
+// of Chrome activates the agent Chrome, its windows come in front, and with no window it opens a
+// new-tab page in the agent profile. Each activation of that one pid is sorted by the input just before
+// it: one the user asked for is left alone, an open is handed to the user's Chrome, and any other is
+// the agent Chrome's own, so the app that had the front gets it back. A link opened in another app
+// (LINE, Mail, Slack) reaches the agent Chrome the same way, as a tab of its own: the open moves that
+// tab to the user's Chrome. While both Chromes run, each has a Dock tile: the pinned one stands for
+// the user's Chrome and the other for the agent Chrome, whichever process the Dock bound it to. Everything
+// is keyed on the pid the CLI launched, never on the name, which the user's own Chrome shares.
+// Tests only: BATON_USERS_CHROME_ARGS names the user's Chrome by its arguments, such as a scratch
+// --user-data-dir, and starts it with them in place of the user's real profile; BATON_TEST_CLICK names a
+// file holding the epoch ms of a click elsewhere, standing in for the Dock or Finder click a script
+// cannot make.
+
+/** Show window and handOff({ raise: true }) write the time into the marker just before they activate the agent Chrome. */
+const RAISED_S = 5;
+/** Input that ends an app switch or an open comes within this long of the activation. */
+const INPUT_S = 1;
+/**
+ * One open activates the agent Chrome more than once (measured: twice within 60 ms, or a second time
+ * 114 ms later, after the user's Chrome had come in front). Within this long of an open, a further
+ * activation brings the user's Chrome in front again and starts nothing.
+ */
+const AGAIN_MS = 2000;
+/**
+ * An open that reaches the agent Chrome with no window makes it open a new-tab page, about 140 ms after
+ * the activation and before this script hears of it (measured).
+ */
+const NEW_TAB_MS = 2000;
+const NEW_TAB = /^chrome:\/\/(newtab|new-tab-page)\//;
+/** The watcher reads the agent's pages this often while no open is being handled. */
+const POLL_S = 1;
+
+/**
+ * @typedef {{ id: string, url: string }} Page a page of the agent Chrome, as /json/list gives it
+ * @typedef {Map<string, { at: number, url: string }>} Seen when each page was first read, and its URL then
+ */
+
+/**
+ * The pages an open brought into the agent Chrome: first read at or after `from`, and showing a page of
+ * their own from the first read on. Every page the agent opens starts at about:blank, and pages read
+ * before the open are the agent's, so neither is ever moved.
+ * @param {Page[]} pages @param {Seen} seen @param {number} from @returns {Page[]}
+ */
+function openedPages(pages, seen, from) {
+  const own = (/** @type {string} */ url) => url !== "about:blank" && !NEW_TAB.test(url);
+  return pages.filter((t) => {
+    const first = seen.get(t.id);
+    return first !== undefined && first.at >= from && own(first.url) && own(t.url);
+  });
+}
+
+/**
+ * @typedef {"agent" | "mission-control" | "agent-tile" | "own-tile" | "elsewhere"} Pointer what the
+ *   pointer is over: an agent window, Mission Control (or App Exposé), a Chrome tile in the Dock that
+ *   stands for the agent Chrome or only for the process it is bound to (`tileOver`), or anything else,
+ *   such as a pinned Chrome tile, Finder or another app
+ * @typedef {{ sinceRaised: number, commandHeld: boolean, sinceFlags: number, sinceKey: number, sinceMouse: number, pointer: Pointer, returnHeld: boolean }} Input
+ *   seconds since each kind of input, as the activation arrives
+ * @typedef {"asked" | "open" | "self"} Activation
+ */
+
+/**
+ * Who made this activation of the agent Chrome. The user asked for it with Show window, a raising
+ * hand-off, ⌘Tab (activates as ⌘ is let go, or while it is held), a click on an agent window, on the
+ * desktop or in Mission Control, whose window list is not the desktop's, or a click on the agent
+ * Chrome's own Dock tile. A click anywhere else (the pinned or only Chrome tile, Finder, a link in
+ * another app) or Return (Spotlight) just before it is an open of Chrome.
+ * Anything else is the agent Chrome's own: no input within a second, or typing in another app.
+ * @param {Input} s @returns {Activation}
+ */
+function classify(s) {
+  if (s.sinceRaised < RAISED_S || s.commandHeld) return "asked";
+  const last = Math.min(s.sinceFlags, s.sinceKey, s.sinceMouse);
+  if (last >= INPUT_S) return "self";
+  if (last === s.sinceFlags) return "asked";
+  if (last === s.sinceMouse) return s.pointer === "elsewhere" ? "open" : "asked";
+  return s.returnHeld ? "open" : "self";
+}
+
+/**
+ * Whether an activation of the user's Chrome was a click on the Dock tile that stands for the agent
+ * Chrome: the agent Chrome took the pinned tile by starting first, so the other tile is the user's.
+ * @param {Input} s @returns {boolean}
+ */
+function asksForAgent(s) {
+  const last = Math.min(s.sinceFlags, s.sinceKey, s.sinceMouse);
+  return last < INPUT_S && last === s.sinceMouse && s.pointer === "agent-tile";
+}
+
+/**
+ * @typedef {{ app: string, pinned: boolean }} DockTile an app tile of the Dock, in the Dock's order: the
+ *   bundle path it stands for, and whether it sits among the pinned apps, before the first separator
+ */
+
+/**
+ * What a click on a Dock tile stands for. A tile is bound to one process: the pinned tile to the
+ * instance that started while it was free, every other instance to a tile of its own after the
+ * separator, which it keeps when the pinned one quits (measured with two instances of Freeform and of
+ * Chrome, by pressing each tile). So with Chrome pinned and two Chromes running, the pinned tile is the
+ * user's and the other is the agent's, and the watcher makes it so when the Dock bound them the other way
+ * round. With Chrome not pinned, each tile stands for its own process; with one Chrome tile, it is an
+ * open, as before.
+ * @param {DockTile[]} tiles @param {number} at the index of the tile under the pointer @param {string} appPath
+ * @returns {Pointer}
+ */
+function tileOver(tiles, at, appPath) {
+  const tile = tiles[at];
+  const chrome = tiles.filter((t) => t.app === appPath);
+  if (tile?.app !== appPath || tile.pinned || chrome.length < 2) return "elsewhere";
+  return chrome.some((t) => t.pinned) ? "agent-tile" : "own-tile";
+}
+
+/**
+ * What the pointer is over, from the on-screen window list (front to back, as CGWindowListCopyWindowInfo
+ * gives it) in global coordinates with the origin at the top left of the main screen, and the window a
+ * click there goes to, as the window server hit-tests it. Mission Control is a Dock window above the
+ * normal layer that covers a whole screen (measured: layer 20, the screen's size, on screen from the
+ * gesture until about 600 ms after the click, and the clicked window's app activates 28 to 94 ms after
+ * the click). On macOS 27 WindowManager also puts a whole-screen ExposeShieldWindow at layer 19 under
+ * it, which the click goes to, and an overlay above both hides the Dock's window from the top (measured
+ * with a stuck screencaptureui at layer 24), so a WindowManager window above the normal layer that covers
+ * the screen at the pointer, anywhere in the list, is Mission Control too. Anywhere else the hit window
+ * decides, not the top one: an overlay that lets clicks through can cover a whole screen above every app,
+ * and no layer rule tells it from the menu bar, the Dock or Spotlight, which take the click. An auto-hidden
+ * Dock shown under the pointer is also a whole-screen Dock window at layer 20, with no WindowManager
+ * window above layer 0 (measured), so a Dock tile is read first, by `tileOver`.
+ * @param {{ kCGWindowNumber: number, kCGWindowOwnerPID: number, kCGWindowOwnerName?: string, kCGWindowLayer: number, kCGWindowAlpha: number, kCGWindowBounds: { X: number, Y: number, Width: number, Height: number } }[]} windows
+ * @param {{ x: number, y: number }} at @param {number} hit the hit window's number, 0 for none
+ * @param {number} agentPid @param {{ width: number, height: number }[]} screens
+ * @returns {Pointer}
+ */
+function pointerOver(windows, at, hit, agentPid, screens) {
+  const under = (/** @type {typeof windows[number]} */ w) => {
+    const b = w.kCGWindowBounds;
+    return w.kCGWindowAlpha > 0 && at.x >= b.X && at.x < b.X + b.Width && at.y >= b.Y && at.y < b.Y + b.Height;
+  };
+  const top = windows.find(under);
+  if (!top) return "elsewhere";
+  const covers = (/** @type {typeof top} */ w) =>
+    w.kCGWindowLayer > 0 && screens.some((s) => s.width === w.kCGWindowBounds.Width && s.height === w.kCGWindowBounds.Height);
+  if (top.kCGWindowOwnerName === "Dock" && covers(top)) return "mission-control";
+  if (windows.some((w) => w.kCGWindowOwnerName === "WindowManager" && covers(w) && under(w))) return "mission-control";
+  const clicked = windows.find((w) => w.kCGWindowNumber === hit) ?? top;
+  return clicked.kCGWindowOwnerPID === agentPid ? "agent" : "elsewhere";
+}
+
+/**
+ * The user's own Chrome among the processes of the same app: started without a profile of its own, as
+ * the Dock starts it, or, in tests, with exactly the arguments the tests give it. The agent Chrome and
+ * every other automated Chrome carry --user-data-dir or a debugging port.
+ * @param {string} command @param {string[]} usersArgs
+ */
+function isUsersChrome(command, usersArgs) {
+  if (usersArgs.length > 0) return usersArgs.every((a) => command.includes(` ${a}`));
+  return !/ --(user-data-dir|remote-debugging-port|remote-debugging-pipe|headless)\b/.test(command);
+}
+
+function run(argv) {
+  ObjC.import("AppKit");
+  ObjC.import("CoreGraphics");
+  ObjC.import("ApplicationServices");
+  // The window server connection windowNumberAtPoint needs; osascript's policy keeps it out of the Dock.
+  $.NSApplication.sharedApplication;
+  const [pid, appPath, port, raised] = [Number(argv[0]), argv[1], Number(argv[2]), argv[3]];
+  const agent = $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid);
+  if (agent.isNil() || ObjC.unwrap(agent.bundleURL.path) !== appPath) return;
+  const env = (name) => ObjC.unwrap($.NSProcessInfo.processInfo.environment.objectForKey(name));
+  const extra = env("BATON_USERS_CHROME_ARGS");
+  const usersArgs = extra ? extra.split(" ") : [];
+  const testClick = env("BATON_TEST_CLICK");
+  const appOf = (n) => n.userInfo.objectForKey($.NSWorkspaceApplicationKey);
+  const since = (type) => $.CGEventSourceSecondsSinceLastEventType($.kCGEventSourceStateCombinedSessionState, type);
+  const held = (key) => $.CGEventSourceKeyState($.kCGEventSourceStateCombinedSessionState, key);
+  /** Epoch ms in a marker file, as seconds ago. @param {string} file */
+  const sinceMarker = (file) => {
+    const at = Number(ObjC.unwrap($.NSString.stringWithContentsOfFileEncodingError(file, $.NSUTF8StringEncoding, $())));
+    return at > 0 ? (Date.now() - at) / 1000 : Infinity;
+  };
+
+  /** @returns {any} */
+  const ax = (el, name) => {
+    const out = Ref();
+    return $.AXUIElementCopyAttributeValue(el, $(name), out) === 0 ? ObjC.castRefToObject(out[0]) : undefined;
+  };
+  /**
+   * The Dock's app tiles and the index of the one at `at`, in global coordinates with the origin at the
+   * top left. Undefined off a tile, and when this process may not read the Dock: that takes
+   * Accessibility for the app the watcher was started from, Baton or the terminal an agent ran baton in.
+   * @returns {{ tiles: DockTile[], index: number } | undefined}
+   */
+  const dockTiles = (at) => {
+    const dock = ObjC.unwrap($.NSRunningApplication.runningApplicationsWithBundleIdentifier("com.apple.dock"))[0];
+    const hit = Ref();
+    if (!dock || $.AXUIElementCopyElementAtPosition($.AXUIElementCreateApplication(dock.processIdentifier), at.x, at.y, hit) !== 0) return undefined;
+    const tile = ObjC.castRefToObject(hit[0]);
+    if (ObjC.unwrap(ax(tile, "AXSubrole")) !== "AXApplicationDockItem") return undefined;
+    const tiles = [];
+    let [index, pinned] = [-1, true];
+    for (const item of ObjC.unwrap(ax(ax(tile, "AXParent"), "AXChildren"))) {
+      const role = ObjC.unwrap(ax(item, "AXSubrole"));
+      if (role === "AXSeparatorDockItem") pinned = false;
+      if (role !== "AXApplicationDockItem") continue;
+      if ($.CFEqual(item, tile)) index = tiles.length;
+      const url = ax(item, "AXURL");
+      tiles.push({ app: url ? ObjC.unwrap(url.path) : "", pinned });
+    }
+    return { tiles, index };
+  };
+
+  /** @returns {Input} */
+  const input = () => {
+    const at = $.NSEvent.mouseLocation;
+    const screens = ObjC.unwrap($.NSScreen.screens).map((s) => ({ width: s.frame.size.width, height: s.frame.size.height }));
+    const windows = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0)));
+    // The bridge returns the NSInteger as a string.
+    const hit = Number($.NSWindow.windowNumberAtPointBelowWindowWithWindowNumber(at, 0));
+    const sinceMouse = Math.min(since($.kCGEventLeftMouseDown), since($.kCGEventLeftMouseUp), since($.kCGEventRightMouseDown));
+    const clicked = testClick ? sinceMarker(testClick) : Infinity;
+    const point = { x: at.x, y: screens[0].height - at.y };
+    const dock = clicked < sinceMouse ? undefined : dockTiles(point);
+    return {
+      sinceRaised: sinceMarker(raised),
+      commandHeld: ($.NSEvent.modifierFlags & $.NSEventModifierFlagCommand) !== 0,
+      sinceFlags: since($.kCGEventFlagsChanged),
+      sinceKey: since($.kCGEventKeyDown),
+      sinceMouse: Math.min(sinceMouse, clicked),
+      pointer: clicked < sinceMouse ? "elsewhere" : dock ? tileOver(dock.tiles, dock.index, appPath) : pointerOver(windows, point, hit, pid, screens),
+      // Return and keypad Enter; key state needs no permission (measured: read as held on 16 of 16 presses).
+      returnHeld: held(36) || held(76),
+    };
+  };
+  const command = (p) => {
+    const task = $.NSTask.alloc.init;
+    task.launchPath = "/bin/ps";
+    task.arguments = $(["-o", "command=", "-p", String(p)]);
+    const out = $.NSPipe.pipe;
+    task.standardOutput = out;
+    task.launch;
+    const data = out.fileHandleForReading.readDataToEndOfFile;
+    task.waitUntilExit;
+    return ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding)).trim();
+  };
+  const usersChrome = () => {
+    const apps = ObjC.unwrap($.NSWorkspace.sharedWorkspace.runningApplications);
+    const same = apps.filter((a) => a.processIdentifier !== pid && !a.bundleURL.isNil() && ObjC.unwrap(a.bundleURL.path) === appPath);
+    return same.find((a) => isUsersChrome(command(a.processIdentifier), usersArgs));
+  };
+  /** @returns {Page[]} */
+  const pages = () => {
+    const data = $.NSData.dataWithContentsOfURL($.NSURL.URLWithString(`http://127.0.0.1:${port}/json/list`));
+    if (data.isNil()) return [];
+    return JSON.parse(ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding))).filter((t) => t.type === "page");
+  };
+  /** @type {Seen} */
+  const seen = new Map();
+  /** Reads the agent's pages and records the ones not read before. @returns {Page[]} */
+  const read = () => {
+    const now = pages();
+    for (const t of now) if (!seen.has(t.id)) seen.set(t.id, { at: Date.now(), url: t.url });
+    for (const id of seen.keys()) if (!now.some((t) => t.id === id)) seen.delete(id);
+    return now;
+  };
+  const close = (/** @type {Page} */ t) => $.NSData.dataWithContentsOfURL($.NSURL.URLWithString(`http://127.0.0.1:${port}/json/close/${t.id}`));
+  const executable = ObjC.unwrap($.NSBundle.bundleWithPath(appPath).executablePath);
+  const launch = (/** @type {string} */ path, /** @type {string[]} */ args) => $.NSTask.launchedTaskWithLaunchPathArguments(path, $(args));
+  /**
+   * A running user's Chrome is brought in front whatever its windows: activation moves to the desktop
+   * that holds them. It shows no window when they are all minimized or closed (measured); the only ways
+   * to get one there are a new process (`open -na`) or a reopen Apple event, which needs the user's
+   * consent to automate Chrome (measured: -1744). Chrome is started only when the user's is not running.
+   * @param {boolean} again the same open activated the agent Chrome once more
+   * @param {string[]} urls the links the open brought, which go to the user's Chrome with it
+   * @returns {boolean} whether the links reached the user's Chrome
+   */
+  const handOn = (again, urls) => {
+    const users = usersChrome();
+    if (users) {
+      users.activateWithOptions($.NSApplicationActivateAllWindows);
+      // Chrome's own binary passes its URLs to the Chrome already on that profile and exits; `open` would
+      // send them to the agent Chrome again.
+      if (urls.length) launch(executable, usersArgs.concat(urls));
+      return true;
+    }
+    if (again) return false;
+    const args = usersArgs.concat(urls);
+    launch("/usr/bin/open", ["-na", appPath].concat(args.length ? ["--args"].concat(args) : []));
+    return true;
+  };
+  /**
+   * Hands the open on, moves the links it brought to the user's Chrome, and closes the new-tab page
+   * Chrome opened for it. Agents' pages start at about:blank, so a new-tab page in the agent profile is
+   * Chrome's own, or one the user opened with ⌘T in a shown window. A link that comes while the user's
+   * Chrome this open started is not yet running stays in the agent Chrome until it is.
+   * @param {number} from links first read from this time on are the open's
+   */
+  const handOnPages = (from) => {
+    const moved = new Set();
+    for (let again = false, until = Date.now() + NEW_TAB_MS; Date.now() < until; again = true) {
+      const now = read();
+      const links = openedPages(now, seen, from).filter((t) => !moved.has(t.id));
+      if ((!again || links.length) && handOn(again, links.map((t) => t.url))) for (const t of links) moved.add(t.id), close(t);
+      for (const t of now) if (NEW_TAB.test(t.url)) close(t);
+      // The run loop, not a sleep: the open's next activation must be handled meanwhile.
+      $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.1));
+    }
+  };
+
+  const front = $.NSWorkspace.sharedWorkspace.frontmostApplication;
+  /** The app that had the front before the agent Chrome, from every activation since this script started. */
+  let previous = front.isNil() || front.processIdentifier === pid ? undefined : front;
+  const giveBack = () => {
+    if (previous && !previous.terminated) previous.activateWithOptions(0);
+  };
+
+  let ended = false;
+  let openedAt = 0;
+  ObjC.registerSubclass({
+    name: "BatonRedirectOpens",
+    methods: {
+      "ended:": {
+        types: ["void", ["id"]],
+        implementation: function (n) {
+          if (appOf(n).processIdentifier === pid) ended = true;
+        },
+      },
+      "activated:": {
+        types: ["void", ["id"]],
+        implementation: function (n) {
+          const app = appOf(n);
+          if (app.processIdentifier !== pid) {
+            const chrome = !app.bundleURL.isNil() && ObjC.unwrap(app.bundleURL.path) === appPath;
+            if (chrome && asksForAgent(input()) && isUsersChrome(command(app.processIdentifier), usersArgs)) return agent.activateWithOptions($.NSApplicationActivateAllWindows);
+            previous = app;
+            return;
+          }
+          if (Date.now() - openedAt < AGAIN_MS) return handOn(true, []);
+          const activation = classify(input());
+          if (activation === "self") return giveBack();
+          if (activation === "asked") return;
+          openedAt = Date.now();
+          handOnPages(openedAt - 2 * POLL_S * 1000);
+        },
+      },
+    },
+  });
+  const observer = $.BatonRedirectOpens.alloc.init;
+  const center = $.NSWorkspace.sharedWorkspace.notificationCenter;
+  center.addObserverSelectorNameObject(observer, "activated:", $.NSWorkspaceDidActivateApplicationNotification, $());
+  center.addObserverSelectorNameObject(observer, "ended:", $.NSWorkspaceDidTerminateApplicationNotification, $());
+  read();
+  while (!ended && !agent.terminated) {
+    $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(POLL_S));
+    read();
+  }
+}

@@ -1,0 +1,14 @@
+- generic [ref=e1]:
+  - table "Results" [ref=e2]:
+    - row "PL-2026-0911 Active" [ref=e3]:
+      - button "View" [ref=e4]
+  - dialog "Subscription" [ref=e5]:
+    - tablist [ref=e6]:
+      - tab "Details" [ref=e7]
+      - tab "Rounds" [selected] [ref=e8]
+    - tabpanel "Rounds" [ref=e11]:
+      - table [ref=e12]:
+        - row "Round 1 Delivered" [ref=e13]
+        - row "Round 2 Pending" [ref=e14]
+      - menu [ref=e15]:
+        - menuitem "Skip" [ref=e16]

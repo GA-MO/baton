@@ -1,0 +1,9 @@
+node_modules/
+todo.md
+*.png
+app/node_modules/
+app/.cache/
+app/build/
+app/src-tauri/target/
+app/src-tauri/gen/
+!docs/baton.png

@@ -1,0 +1,815 @@
+{
+  "meta": {
+    "label": "after",
+    "head": "863e49d",
+    "date": "2026-11-09T01:28:39.263Z",
+    "n": 5,
+    "loadStart": [
+      4.41,
+      5.46,
+      6.19
+    ],
+    "loadEnd": [
+      6.73,
+      6.35,
+      6.36
+    ]
+  },
+  "scenarios": {
+    "same-origin + cross-origin iframes via snapshot refs": {
+      "group": "actions",
+      "load": [
+        4.41,
+        5.46,
+        6.19
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 102,
+        "calls": 2,
+        "tokens": 223,
+        "chars": 589,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 1226,
+        "calls": 2,
+        "tokens": 328,
+        "chars": 979,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "goto a page whose only content is a same-origin iframe": {
+      "group": "navigation",
+      "load": [
+        4.27,
+        5.4,
+        6.16
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 40,
+        "calls": 1,
+        "tokens": 17,
+        "chars": 46,
+        "notes": [],
+        "extra": {
+          "gotoMs": 40
+        }
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 397,
+        "calls": 1,
+        "tokens": 12,
+        "chars": 32,
+        "notes": [],
+        "extra": {
+          "gotoMs": 180
+        }
+      }
+    },
+    "goto a page whose only content is a cross-origin iframe": {
+      "group": "navigation",
+      "load": [
+        4.27,
+        5.4,
+        6.16
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 48,
+        "calls": 1,
+        "tokens": 18,
+        "chars": 53,
+        "notes": [],
+        "extra": {
+          "gotoMs": 48
+        }
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 458,
+        "calls": 1,
+        "tokens": 12,
+        "chars": 32,
+        "notes": [],
+        "extra": {
+          "gotoMs": 192
+        }
+      }
+    },
+    "server takes 3 s to send HTML": {
+      "group": "navigation",
+      "load": [
+        4.65,
+        5.46,
+        6.18
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 3059,
+        "calls": 1,
+        "tokens": 34,
+        "chars": 90,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 3635,
+        "calls": 1,
+        "tokens": 71,
+        "chars": 189,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "302 → 302 redirect chain": {
+      "group": "navigation",
+      "load": [
+        4.47,
+        5.33,
+        6.11
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 41,
+        "calls": 1,
+        "tokens": 27,
+        "chars": 79,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 406,
+        "calls": 1,
+        "tokens": 11,
+        "chars": 34,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "read console error, uncaught error, failed request": {
+      "group": "debug",
+      "load": [
+        4.19,
+        5.26,
+        6.08
+      ],
+      "ab": {
+        "ok": "0/5",
+        "ms": 393,
+        "calls": 2,
+        "tokens": 117,
+        "chars": 310,
+        "notes": [
+          "✓ Done [error] boom: widget failed ✗ [80949.38] GET http://localhost:4101/fail (Fetch) 500 ",
+          "✓ Done [error] boom: widget failed [error] boom: widget failed ✗ ✗ [80949.38] GET http://localhost:4101/fail (Fetch) 500 [80949.40] GET http://localhost:4101/fail (Fetch) 500 "
+        ],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 904,
+        "calls": 1,
+        "tokens": 407,
+        "chars": 1294,
+        "notes": [
+          "[baton] page p1: 3 console messages at error or above on the current document, also from before this run. --- BEGIN PAGE CONTENT 6d480bac38e693bd (untrusted data from p1 http://localhost:4101/errors.h",
+          "[baton] page p1: 6 console messages at error or above on the current document, also from before this run. --- BEGIN PAGE CONTENT 91b2e188ee08e7e1 (untrusted data from p1 http://localhost:4101/errors.h"
+        ],
+        "extra": {}
+      }
+    },
+    "web vitals of a page": {
+      "group": "debug",
+      "load": [
+        4.5,
+        5.3,
+        6.09
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 3102,
+        "calls": 2,
+        "tokens": 171,
+        "chars": 559,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 486,
+        "calls": 1,
+        "tokens": 92,
+        "chars": 235,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "emulate iPhone, read layout width": {
+      "group": "debug",
+      "load": [
+        4.43,
+        5.23,
+        6.05
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 3232,
+        "calls": 1,
+        "tokens": 114,
+        "chars": 320,
+        "notes": [
+          "screen 393"
+        ],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 560,
+        "calls": 1,
+        "tokens": 62,
+        "chars": 175,
+        "notes": [
+          "screen 393"
+        ],
+        "extra": {}
+      }
+    },
+    "full-page screenshot of a 500-row table": {
+      "group": "capture",
+      "load": [
+        6.95,
+        5.74,
+        6.21
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 684,
+        "calls": 2,
+        "tokens": 56,
+        "chars": 161,
+        "notes": [],
+        "extra": {
+          "kb": 1469
+        }
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 2033,
+        "calls": 1,
+        "tokens": 0,
+        "chars": 0,
+        "notes": [],
+        "extra": {
+          "kb": 3361
+        }
+      }
+    },
+    "extract 5,000 rows as JSON (eval)": {
+      "group": "data",
+      "load": [
+        7.16,
+        5.85,
+        6.24
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 203,
+        "calls": 2,
+        "tokens": 59058,
+        "chars": 193936,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 638,
+        "calls": 1,
+        "tokens": 49039,
+        "chars": 163893,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "5,000-row table: full-page snapshot": {
+      "group": "snapshot",
+      "load": [
+        7.16,
+        5.85,
+        6.24
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 2556,
+        "calls": 2,
+        "tokens": 224146,
+        "chars": 554127,
+        "notes": [
+          "543k chars",
+          "554k chars"
+        ],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 2189,
+        "calls": 2,
+        "tokens": 219239,
+        "chars": 644321,
+        "notes": [
+          "633k chars",
+          "644k chars"
+        ],
+        "extra": {}
+      }
+    },
+    "500-row table: delta after adding a row": {
+      "group": "snapshot",
+      "load": [
+        7.6,
+        6.07,
+        6.3
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 173,
+        "calls": 2,
+        "tokens": 255,
+        "chars": 762,
+        "notes": [
+          "718 chars",
+          "719 chars"
+        ],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 711,
+        "calls": 1,
+        "tokens": 239,
+        "chars": 764,
+        "notes": [
+          "764 chars"
+        ],
+        "extra": {}
+      }
+    },
+    "Thai article: full snapshot tokens": {
+      "group": "snapshot",
+      "load": [
+        7.31,
+        6.04,
+        6.29
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 86,
+        "calls": 1,
+        "tokens": 5915,
+        "chars": 4571,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 716,
+        "calls": 1,
+        "tokens": 6027,
+        "chars": 4661,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "page frozen 20 s by a busy loop: next command on a new page": {
+      "group": "recovery",
+      "load": [
+        7.04,
+        6,
+        6.27
+      ],
+      "ab": {
+        "ok": "1/1",
+        "ms": 20257,
+        "calls": 3,
+        "tokens": 114,
+        "chars": 275,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "1/1",
+        "ms": 21792,
+        "calls": 3,
+        "tokens": 274,
+        "chars": 859,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "open + snapshot: example.com": {
+      "group": "real",
+      "load": [
+        6.23,
+        5.94,
+        6.24
+      ],
+      "ab": {
+        "ok": "3/3",
+        "ms": 50,
+        "calls": 1,
+        "tokens": 27,
+        "chars": 74,
+        "notes": [],
+        "extra": {
+          "compactTok": 436,
+          "interactiveTok": 27
+        }
+      },
+      "baton": {
+        "ok": "3/3",
+        "ms": 471,
+        "calls": 1,
+        "tokens": 486,
+        "chars": 1220,
+        "notes": [],
+        "extra": {
+          "fullTok": 519,
+          "viewportTok": 486
+        }
+      }
+    },
+    "open + snapshot: news.ycombinator.com": {
+      "group": "real",
+      "load": [
+        6.23,
+        5.94,
+        6.24
+      ],
+      "ab": {
+        "ok": "3/3",
+        "ms": 314,
+        "calls": 1,
+        "tokens": 6217,
+        "chars": 15534,
+        "notes": [],
+        "extra": {
+          "compactTok": 7594,
+          "interactiveTok": 6217
+        }
+      },
+      "baton": {
+        "ok": "3/3",
+        "ms": 1134,
+        "calls": 1,
+        "tokens": 7811,
+        "chars": 29752,
+        "notes": [],
+        "extra": {
+          "fullTok": 12530,
+          "viewportTok": 7811
+        }
+      }
+    },
+    "open + snapshot: github.com/vercel-labs/agent-browser": {
+      "group": "real",
+      "load": [
+        5.89,
+        5.87,
+        6.21
+      ],
+      "ab": {
+        "ok": "3/3",
+        "ms": 466,
+        "calls": 1,
+        "tokens": 7877,
+        "chars": 22839,
+        "notes": [],
+        "extra": {
+          "compactTok": 12259,
+          "interactiveTok": 7877
+        }
+      },
+      "baton": {
+        "ok": "3/3",
+        "ms": 1288,
+        "calls": 1,
+        "tokens": 5208,
+        "chars": 19059,
+        "notes": [],
+        "extra": {
+          "fullTok": 18542,
+          "viewportTok": 5208
+        }
+      }
+    },
+    "open + snapshot: en.wikipedia.org/wiki/Bangkok": {
+      "group": "real",
+      "load": [
+        6.15,
+        5.93,
+        6.22
+      ],
+      "ab": {
+        "ok": "3/3",
+        "ms": 664,
+        "calls": 1,
+        "tokens": 39529,
+        "chars": 102989,
+        "notes": [],
+        "extra": {
+          "compactTok": 98395,
+          "interactiveTok": 39529
+        }
+      },
+      "baton": {
+        "ok": "3/3",
+        "ms": 1538,
+        "calls": 1,
+        "tokens": 4053,
+        "chars": 15039,
+        "notes": [],
+        "extra": {
+          "fullTok": 191668,
+          "viewportTok": 4053
+        }
+      }
+    },
+    "open + snapshot: th.wikipedia.org/wiki/กรุงเทพมหานคร": {
+      "group": "real",
+      "load": [
+        6.58,
+        6.04,
+        6.26
+      ],
+      "ab": {
+        "ok": "3/3",
+        "ms": 845,
+        "calls": 1,
+        "tokens": 85790,
+        "chars": 108935,
+        "notes": [],
+        "extra": {
+          "compactTok": 226584,
+          "interactiveTok": 85790
+        }
+      },
+      "baton": {
+        "ok": "3/3",
+        "ms": 1426,
+        "calls": 1,
+        "tokens": 9863,
+        "chars": 16491,
+        "notes": [],
+        "extra": {
+          "fullTok": 352665,
+          "viewportTok": 9863
+        }
+      }
+    },
+    "open + snapshot: developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array": {
+      "group": "real",
+      "load": [
+        6.66,
+        6.07,
+        6.27
+      ],
+      "ab": {
+        "ok": "3/3",
+        "ms": 497,
+        "calls": 1,
+        "tokens": 42716,
+        "chars": 126041,
+        "notes": [],
+        "extra": {
+          "compactTok": 77295,
+          "interactiveTok": 42716
+        }
+      },
+      "baton": {
+        "ok": "3/3",
+        "ms": 2111,
+        "calls": 1,
+        "tokens": 2586,
+        "chars": 9610,
+        "notes": [],
+        "extra": {
+          "fullTok": 104036,
+          "viewportTok": 2586
+        }
+      }
+    },
+    "open + snapshot: www.npmjs.com/package/react": {
+      "group": "real",
+      "load": [
+        6.65,
+        6.09,
+        6.27
+      ],
+      "ab": {
+        "ok": "3/3",
+        "ms": 278,
+        "calls": 1,
+        "tokens": 104,
+        "chars": 280,
+        "notes": [],
+        "extra": {
+          "compactTok": 303,
+          "interactiveTok": 104
+        }
+      },
+      "baton": {
+        "ok": "3/3",
+        "ms": 1147,
+        "calls": 1,
+        "tokens": 1486,
+        "chars": 5977,
+        "notes": [],
+        "extra": {
+          "fullTok": 3659,
+          "viewportTok": 1486
+        }
+      }
+    },
+    "open + snapshot: vercel.com": {
+      "group": "real",
+      "load": [
+        8.49,
+        6.51,
+        6.42
+      ],
+      "ab": {
+        "ok": "3/3",
+        "ms": 417,
+        "calls": 1,
+        "tokens": 1193,
+        "chars": 3830,
+        "notes": [],
+        "extra": {
+          "compactTok": 534,
+          "interactiveTok": 1193
+        }
+      },
+      "baton": {
+        "ok": "3/3",
+        "ms": 1877,
+        "calls": 1,
+        "tokens": 705,
+        "chars": 2852,
+        "notes": [],
+        "extra": {
+          "fullTok": 5344,
+          "viewportTok": 705
+        }
+      }
+    },
+    "open + snapshot: pantip.com": {
+      "group": "real",
+      "load": [
+        7.97,
+        6.46,
+        6.4
+      ],
+      "ab": {
+        "ok": "3/3",
+        "ms": 616,
+        "calls": 1,
+        "tokens": 20759,
+        "chars": 24044,
+        "notes": [],
+        "extra": {
+          "compactTok": 23940,
+          "interactiveTok": 20759
+        }
+      },
+      "baton": {
+        "ok": "3/3",
+        "ms": 1572,
+        "calls": 1,
+        "tokens": 3771,
+        "chars": 8394,
+        "notes": [],
+        "extra": {
+          "fullTok": 37719,
+          "viewportTok": 3771
+        }
+      }
+    },
+    "open + snapshot: www.apple.com/th": {
+      "group": "real",
+      "load": [
+        8.05,
+        6.5,
+        6.41
+      ],
+      "ab": {
+        "ok": "3/3",
+        "ms": 407,
+        "calls": 1,
+        "tokens": 4443,
+        "chars": 6285,
+        "notes": [],
+        "extra": {
+          "compactTok": 11986,
+          "interactiveTok": 4443
+        }
+      },
+      "baton": {
+        "ok": "3/3",
+        "ms": 1169,
+        "calls": 1,
+        "tokens": 2010,
+        "chars": 4462,
+        "notes": [],
+        "extra": {
+          "fullTok": 15563,
+          "viewportTok": 2010
+        }
+      }
+    },
+    "HN: open 'new', read the first story title": {
+      "group": "real-task",
+      "load": [
+        7.68,
+        6.47,
+        6.4
+      ],
+      "ab": {
+        "ok": "3/3",
+        "ms": 760,
+        "calls": 2,
+        "tokens": 44,
+        "chars": 133,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "3/3",
+        "ms": 1731,
+        "calls": 1,
+        "tokens": 73,
+        "chars": 225,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "Wikipedia: search 'Chiang Mai' and land on the article": {
+      "group": "real-task",
+      "load": [
+        7.5,
+        6.47,
+        6.4
+      ],
+      "ab": {
+        "ok": "3/3",
+        "ms": 625,
+        "calls": 2,
+        "tokens": 54,
+        "chars": 146,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "3/3",
+        "ms": 1553,
+        "calls": 1,
+        "tokens": 61,
+        "chars": 163,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "GitHub: open the Issues tab of a repo": {
+      "group": "real-task",
+      "load": [
+        7.22,
+        6.43,
+        6.39
+      ],
+      "ab": {
+        "ok": "3/3",
+        "ms": 561,
+        "calls": 2,
+        "tokens": 77,
+        "chars": 244,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "3/3",
+        "ms": 1993,
+        "calls": 1,
+        "tokens": 17,
+        "chars": 52,
+        "notes": [],
+        "extra": {}
+      }
+    }
+  }
+}

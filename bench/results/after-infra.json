@@ -1,0 +1,132 @@
+{
+  "meta": {
+    "label": "after",
+    "head": "863e49d",
+    "date": "2026-11-09T01:19:42.870Z",
+    "loadStart": [
+      7.24,
+      7.83,
+      6.72
+    ],
+    "loadEnd": [
+      10.53,
+      9.42,
+      7.49
+    ]
+  },
+  "overhead": {
+    "bunSpawnNoop": 1,
+    "batonNodeStartup": 19,
+    "batonHelp": 25,
+    "batonStatus": 65,
+    "batonRunEmpty": 230,
+    "batonRunBindPage": 280,
+    "batonRunSnapshot": 354,
+    "abGetUrl": 40,
+    "abSnapshot": 43
+  },
+  "overheadLoad": [
+    6.84,
+    7.72,
+    6.69
+  ],
+  "profiled": {
+    "ms": 451,
+    "code": 0
+  },
+  "parallel1:ab": {
+    "load": [
+      6.84,
+      7.72,
+      6.69
+    ],
+    "wallMs": 2742,
+    "slowestMs": 2742,
+    "ok": "1/1"
+  },
+  "parallel1:baton": {
+    "load": [
+      6.85,
+      7.71,
+      6.69
+    ],
+    "wallMs": 1678,
+    "slowestMs": 1678,
+    "ok": "1/1"
+  },
+  "parallel3:ab": {
+    "load": [
+      6.85,
+      7.71,
+      6.69
+    ],
+    "wallMs": 4062,
+    "slowestMs": 4061,
+    "ok": "3/3"
+  },
+  "parallel3:baton": {
+    "load": [
+      9.18,
+      8.17,
+      6.86
+    ],
+    "wallMs": 3352,
+    "slowestMs": 3351,
+    "ok": "3/3"
+  },
+  "parallel6:ab": {
+    "load": [
+      10.61,
+      8.49,
+      6.98
+    ],
+    "wallMs": 6163,
+    "slowestMs": 6159,
+    "ok": "6/6"
+  },
+  "parallel6:baton": {
+    "load": [
+      16.99,
+      9.96,
+      7.52
+    ],
+    "wallMs": 7029,
+    "slowestMs": 7028,
+    "ok": "6/6"
+  },
+  "memIdleMB": {
+    "ab": 1520,
+    "baton": 782
+  },
+  "mem5PagesMB": {
+    "ab": 2594,
+    "baton": 2542
+  },
+  "coldStartMs": {
+    "ab": 3354,
+    "baton": 1480
+  },
+  "busySites": {
+    "https://vercel.com": {
+      "baton": "{\"gotoMs\":1172,\"snapshotMs\":79,\"receipt\":{\"popups\":[],\"settled\":{\"ms\":852},\"url\":{\"from\":\"about:blank\",\"to\":\"https://vercel.com/\"},\"title\":{\"from\":\"\",\"to\":\"Agentic Infrastructure - Vercel\"},\"dialogs\":{\"from\":0,\"to\":1}}}",
+      "ab": {
+        "openMs": 4045,
+        "snapshotMs": 83
+      }
+    },
+    "https://pantip.com": {
+      "baton": "{\"gotoMs\":1402,\"snapshotMs\":215,\"receipt\":{\"popups\":[],\"settled\":{\"ms\":470},\"url\":{\"from\":\"https://vercel.com/\",\"to\":\"https://pantip.com/\"},\"title\":{\"from\":\"Agentic Infrastructure - Vercel\",\"to\":\"Pantip - Learn, Share & Fun\"},\"dialogs\":{\"from\":1,\"to\":0}}}",
+      "ab": {
+        "openMs": 1172,
+        "snapshotMs": 200
+      }
+    },
+    "https://news.ycombinator.com": {
+      "baton": "{\"gotoMs\":866,\"snapshotMs\":118,\"receipt\":{\"popups\":[],\"settled\":{\"ms\":158},\"url\":{\"from\":\"https://pantip.com/\",\"to\":\"https://news.ycombinator.com/\"},\"title\":{\"from\":\"Pantip - Learn, Share & Fun\",\"to\":\"Hacker News\"}}}",
+      "ab": {
+        "openMs": 1106,
+        "snapshotMs": 98
+      }
+    }
+  }
+}

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Plan search</title>
+<style>
+  body { font: 14px sans-serif; margin: 0; }
+  .overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, .4); }
+  [role=dialog] { position: fixed; top: 60px; left: 60px; width: 500px; background: #fff; padding: 16px; }
+  .collapsed { display: none; }
+</style>
+</head>
+<body>
+<!-- Shaped like the real back office in the phase 6 benchmark: a search that answers about a second
+     later, a form that collapses (its "Rounds" label stays in the DOM, hidden), a results table with a
+     visible "Rounds" header, and a modal whose opening wraps the page in a new container. -->
+<div id="app">
+  <div id="page">
+    <h1>Find a plan</h1>
+    <form id="form" onsubmit="return false">
+      <label>Plan number <input id="plan" aria-label="Plan number"></label>
+      <label>Rounds <select aria-label="Rounds filter"><option>Any</option></select></label>
+      <button id="search" type="button">Search</button>
+    </form>
+    <div id="results"></div>
+  </div>
+</div>
+<script>
+const $ = (s) => document.querySelector(s);
+const slow = (ms) => fetch(`/slow/${ms}/x`).then((r) => r.text());
+
+$("#search").addEventListener("click", async () => {
+  $("#search").disabled = true;
+  await slow(900);
+  $("#form").classList.add("collapsed");
+  $("#search").disabled = false;
+  $("#results").innerHTML = `<table><thead><tr><th></th><th>Plan</th><th>Rounds</th></tr></thead>
+    <tbody><tr><td><button id="open" aria-label="">&#9776;</button></td><td>${$("#plan").value}</td><td>6</td></tr></tbody></table>`;
+  $("#open").addEventListener("click", openPlan);
+});
+
+async function openPlan() {
+  await slow(300);
+  const wrap = document.createElement("div");
+  wrap.id = "shell";
+  wrap.append($("#page"));
+  $("#app").append(wrap);
+  $("#app").insertAdjacentHTML("beforeend", `<div class="overlay"></div>
+    <div role="dialog" aria-modal="true" aria-label="Plan details">
+      <h2>Plan details</h2>
+      <div role="tablist"><button role="tab">Plan</button><button role="tab" id="tab-rounds">Rounds</button></div>
+      <div role="tabpanel" id="panel">Water 12x600CC, 15 packs</div>
+      <button id="skip" disabled>Skip next round</button>
+    </div>`);
+  $("#tab-rounds").addEventListener("click", async () => {
+    await slow(700);
+    $("#panel").innerHTML = "<table><tr><td>1</td><td>RD-2026-0138</td><td>done</td></tr><tr><td>2</td><td>RD-2026-0144</td><td>done</td></tr></table>";
+  });
+}
+</script>
+</body>
+</html>

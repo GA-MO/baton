@@ -1,0 +1,4 @@
+- generic [ref=e1]:
+  - table "Results" [ref=e2]:
+    - row "PL-2026-0911 Active" [ref=e3]:
+      - button "View" [ref=e4]

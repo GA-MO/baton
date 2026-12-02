@@ -1,0 +1,11 @@
+- generic [ref=e1]:
+  - table "Results" [ref=e2]:
+    - row "PL-2026-0911 Active" [ref=e3]:
+      - button "View" [ref=e4]
+  - dialog "Subscription" [ref=e5]:
+    - tablist [ref=e6]:
+      - tab "Details" [selected] [ref=e7]
+      - tab "Rounds" [ref=e8]
+    - tabpanel "Details" [ref=e9]:
+      - text: Plan Gold
+      - button "More" [ref=e10]

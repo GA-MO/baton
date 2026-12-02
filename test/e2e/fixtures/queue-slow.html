@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Queue</title></head>
+<body>
+  <!-- The review queue with a slow server: Delete takes effect 3 s after the click. -->
+  <h1>Review queue</h1>
+  <main id="queue"></main>
+  <script>
+    const items = ["Report A", "Report B", "Report C"];
+    window.deleted = [];
+    const show = () => {
+      document.getElementById("queue").innerHTML = `<section aria-label="Item"><h2>${items[0]}</h2><button>Delete</button></section>`;
+      document.querySelector("#queue button").onclick = () => setTimeout(() => {
+        window.deleted.push(items.shift());
+        show();
+      }, 3000);
+    };
+    show();
+  </script>
+</body>
+</html>

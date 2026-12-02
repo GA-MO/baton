@@ -1,0 +1,340 @@
+{
+  "meta": {
+    "label": "before",
+    "head": "953baa2",
+    "date": "2026-11-09T00:40:12.715Z",
+    "n": 5,
+    "loadStart": [
+      3.95,
+      4.22,
+      3.99
+    ],
+    "loadEnd": [
+      5.66,
+      4.92,
+      4.35
+    ]
+  },
+  "scenarios": {
+    "button 3000px below the fold": {
+      "group": "actions",
+      "load": [
+        3.79,
+        4.18,
+        3.98
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 92,
+        "calls": 2,
+        "tokens": 56,
+        "chars": 149,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 1488,
+        "calls": 2,
+        "tokens": 145,
+        "chars": 424,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "same-origin + cross-origin iframes via snapshot refs": {
+      "group": "actions",
+      "load": [
+        3.73,
+        4.16,
+        3.97
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 177,
+        "calls": 2,
+        "tokens": 223,
+        "chars": 589,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 6811,
+        "calls": 2,
+        "tokens": 326,
+        "chars": 979,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "click a button on a still page (receipt time)": {
+      "group": "actions",
+      "load": [
+        5.44,
+        4.53,
+        4.12
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 86,
+        "calls": 2,
+        "tokens": 157,
+        "chars": 420,
+        "notes": [],
+        "extra": {
+          "clickMs": 38
+        }
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 1450,
+        "calls": 2,
+        "tokens": 206,
+        "chars": 632,
+        "notes": [],
+        "extra": {
+          "clickMs": 257
+        }
+      }
+    },
+    "open shadow DOM form": {
+      "group": "actions",
+      "load": [
+        5.4,
+        4.54,
+        4.12
+      ],
+      "ab": {
+        "ok": "0/5",
+        "ms": 25156,
+        "calls": 2,
+        "tokens": 77,
+        "chars": 190,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 1284,
+        "calls": 2,
+        "tokens": 250,
+        "chars": 733,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "select + checkbox + radio": {
+      "group": "actions",
+      "load": [
+        3.75,
+        4.19,
+        4.04
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 159,
+        "calls": 2,
+        "tokens": 180,
+        "chars": 472,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 2392,
+        "calls": 2,
+        "tokens": 251,
+        "chars": 765,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "Thai text into input + contenteditable": {
+      "group": "actions",
+      "load": [
+        4.03,
+        4.24,
+        4.06
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 108,
+        "calls": 2,
+        "tokens": 144,
+        "chars": 233,
+        "notes": [
+          "สรุปยอดขาย / สวัสดีครับ ทดสอบภาษาไทย"
+        ],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 1519,
+        "calls": 2,
+        "tokens": 232,
+        "chars": 519,
+        "notes": [
+          "สรุปยอดขาย / สวัสดีครับ ทดสอบภาษาไทย"
+        ],
+        "extra": {}
+      }
+    },
+    "SPA pushState route, then form on the new view": {
+      "group": "actions",
+      "load": [
+        4.34,
+        4.29,
+        4.08
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 243,
+        "calls": 3,
+        "tokens": 147,
+        "chars": 338,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 2590,
+        "calls": 3,
+        "tokens": 374,
+        "chars": 1072,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "hover menu, then click the revealed item": {
+      "group": "actions",
+      "load": [
+        6.49,
+        4.8,
+        4.27
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 185,
+        "calls": 3,
+        "tokens": 98,
+        "chars": 235,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "0/5",
+        "ms": 2614,
+        "calls": 3,
+        "tokens": 240,
+        "chars": 700,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "HTML5 drag and drop": {
+      "group": "actions",
+      "load": [
+        6.51,
+        4.89,
+        4.31
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 214,
+        "calls": 2,
+        "tokens": 24,
+        "chars": 53,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 1110,
+        "calls": 1,
+        "tokens": 55,
+        "chars": 148,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "type then Enter submits": {
+      "group": "actions",
+      "load": [
+        6.31,
+        4.88,
+        4.31
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 161,
+        "calls": 2,
+        "tokens": 59,
+        "chars": 149,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 2278,
+        "calls": 2,
+        "tokens": 154,
+        "chars": 445,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "infinite scroll until 'Item 55' exists": {
+      "group": "actions",
+      "load": [
+        6.8,
+        5.03,
+        4.37
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 938,
+        "calls": 3,
+        "tokens": 2274,
+        "chars": 7347,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 1536,
+        "calls": 1,
+        "tokens": 2,
+        "chars": 5,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "<dialog> modal form": {
+      "group": "actions",
+      "load": [
+        6.03,
+        4.95,
+        4.35
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 296,
+        "calls": 3,
+        "tokens": 96,
+        "chars": 221,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 3057,
+        "calls": 3,
+        "tokens": 244,
+        "chars": 700,
+        "notes": [],
+        "extra": {}
+      }
+    }
+  }
+}

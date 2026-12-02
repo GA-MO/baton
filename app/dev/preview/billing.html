@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+@font-face { font-family: "Geist"; font-weight: 100 900; src: url("fonts/Geist-Variable.woff2"); }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 960px; height: 600px; overflow: hidden; -webkit-font-smoothing: antialiased; }
+.app { width: 960px; height: 600px; font-family: "Geist", sans-serif; color: #18212F; background: #F5F6F8; font-size: 14px; display: grid; grid-template-columns: 196px 1fr; }
+.side { background: #fff; border-right: 1px solid #E4E7EC; padding: 18px 12px; display: flex; flex-direction: column; gap: 2px; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 0 8px 18px; font-weight: 600; font-size: 15px; }
+.mk { width: 26px; height: 26px; border-radius: 7px; background: linear-gradient(135deg, #3E7BFA, #1D4ED8); }
+.side div.i { padding: 8px 10px; border-radius: 6px; color: #4B5563; }
+.side div.on { background: #EEF3FF; color: #1D4ED8; font-weight: 600; }
+.main { padding: 22px 28px; }
+.top { display: flex; align-items: center; justify-content: space-between; }
+h2 { font-size: 22px; font-weight: 600; }
+.who { display: flex; align-items: center; gap: 10px; color: #4B5563; font-size: 13px; }
+.who i { width: 28px; height: 28px; border-radius: 50%; background: #DCE6FF; display: grid; place-items: center; font-style: normal; font-weight: 600; color: #1D4ED8; font-size: 11px; }
+.bar { display: flex; gap: 10px; margin: 18px 0 14px; }
+.chip { height: 32px; padding: 0 12px; border: 1px solid #D5DAE1; border-radius: 6px; background: #fff; display: flex; align-items: center; gap: 6px; font-size: 13px; color: #374151; }
+.chip.on { border-color: #3E7BFA; box-shadow: 0 0 0 3px rgba(62,123,250,.14); color: #1D4ED8; font-weight: 600; }
+.sum { margin-left: auto; font-size: 13px; color: #6B7280; align-self: center; }
+table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #E4E7EC; border-radius: 8px; overflow: hidden; font-size: 13.5px; }
+th { text-align: left; font-weight: 600; font-size: 12px; color: #6B7280; background: #F9FAFB; padding: 11px 16px; border-bottom: 1px solid #E4E7EC; }
+td { padding: 13px 16px; border-bottom: 1px solid #EEF0F3; white-space: nowrap; }
+td.id { font-weight: 600; }
+td.amt { font-variant-numeric: tabular-nums; }
+.pill { font-size: 12px; font-weight: 600; color: #0F7A4A; background: #E3F6EC; padding: 3px 9px; border-radius: 10px; }
+.dl { height: 30px; padding: 0 12px; border: 1px solid #D5DAE1; border-radius: 6px; display: inline-flex; align-items: center; font-size: 12.5px; font-weight: 600; color: #1F2937; background: #fff; }
+.dl.hot { border-color: #3E7BFA; background: #EEF3FF; color: #1D4ED8; }
+.dl.done { border-color: #B7E4CC; background: #F0FAF4; color: #0F7A4A; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="side">
+    <div class="brand"><span class="mk"></span>Example Billing</div>
+    <div class="i">Overview</div><div class="i on">Invoices</div><div class="i">Payments</div><div class="i">Usage</div><div class="i">Team</div><div class="i">Settings</div>
+  </div>
+  <div class="main">
+    <div class="top"><h2>Invoices</h2><span class="who">Acme Inc.<i>AC</i></span></div>
+    <div class="bar"><span class="chip on">November 2026</span><span class="chip">All statuses</span><span class="sum">5 invoices · $4,218.40</span></div>
+    <table>
+      <tr><th>Invoice</th><th>Date</th><th>Description</th><th>Amount</th><th>Status</th><th></th></tr>
+      <tr><td class="id">INV-2026-1105</td><td>Nov 30</td><td>Compute, November</td><td class="amt">$2,140.00</td><td><span class="pill">Paid</span></td><td><span class="dl done">Downloaded</span></td></tr>
+      <tr><td class="id">INV-2026-1104</td><td>Nov 30</td><td>Storage, November</td><td class="amt">$918.20</td><td><span class="pill">Paid</span></td><td><span class="dl done">Downloaded</span></td></tr>
+      <tr><td class="id">INV-2026-1103</td><td>Nov 28</td><td>Support plan</td><td class="amt">$600.00</td><td><span class="pill">Paid</span></td><td><span class="dl hot">Download PDF</span></td></tr>
+      <tr><td class="id">INV-2026-1102</td><td>Nov 15</td><td>Seats, 12 members</td><td class="amt">$480.00</td><td><span class="pill">Paid</span></td><td><span class="dl">Download PDF</span></td></tr>
+      <tr><td class="id">INV-2026-1101</td><td>Nov 1</td><td>Domains</td><td class="amt">$80.20</td><td><span class="pill">Paid</span></td><td><span class="dl">Download PDF</span></td></tr>
+    </table>
+  </div>
+</div>
+</body>
+</html>

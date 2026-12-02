@@ -1,0 +1,22 @@
+- generic [ref=e1]:
+  - heading "Board" [level=1] [ref=e2]
+  - region "Done" [ref=e3]:
+    - heading "Done" [level=2] [ref=e4]
+    - list [ref=e5]:
+      - listitem [ref=e6]:
+        - text: Delta
+        - button "Delete" [ref=e7]
+    - button "Add a card" [ref=e8]
+  - region "Todo" [ref=e9]:
+    - heading "Todo" [level=2] [ref=e10]
+    - list [ref=e11]:
+      - listitem [ref=e12]:
+        - text: Alpha
+        - button "Delete" [ref=e13]
+      - listitem [ref=e14]:
+        - text: Beta
+        - button "Delete" [ref=e15]
+      - listitem [ref=e16]:
+        - text: Gamma
+        - button "Delete" [ref=e17]
+    - button "Add a card" [ref=e18]

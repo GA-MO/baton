@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>Fixture back office</title>
+<style>
+  body { font: 15px system-ui, sans-serif; margin: 0; background: #f6f6f8; color: #222; }
+  header { background: #1f3a2e; color: #fff; padding: 14px 24px; font-weight: 600; }
+  main { display: grid; grid-template-columns: 420px 1fr; gap: 24px; padding: 24px; }
+  form, .side { background: #fff; border: 1px solid #ddd; border-radius: 10px; padding: 20px; }
+  label { display: block; margin: 12px 0 4px; }
+  input, select, textarea { font: inherit; width: 100%; box-sizing: border-box; padding: 8px; }
+  #hit { height: 90px; background: #e8e8ee; display: grid; place-items: center; border-radius: 10px; cursor: pointer; user-select: none; }
+  #hit.on { background: #2a7; color: #fff; }
+  #log { font: 13px ui-monospace, monospace; background: #111; color: #9f9; padding: 10px; height: 200px; overflow: auto; white-space: pre; }
+  #spin { width: 60px; height: 60px; background: #c33; margin: 12px 0; }
+  .anim #spin { animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<header>ค้นหากรมธรรม์ · Policy search</header>
+<main>
+  <form onsubmit="event.preventDefault(); log('submit ' + user.value)">
+    <label for="user">Username</label><input id="user" autocomplete="off">
+    <label for="pass">Password</label><input id="pass" type="password">
+    <label for="otp">One-time code (OTP)</label><input id="otp" inputmode="numeric">
+    <label for="thai">ชื่อผู้เอาประกัน (Thai name)</label><input id="thai">
+    <label for="branch">Branch</label>
+    <select id="branch"><option>Bangkok HQ</option><option>Chiang Mai</option><option>Phuket</option><option disabled>Closed branch</option></select>
+    <label for="file">Attachment</label><input id="file" type="file">
+    <p><button id="go">Sign in</button></p>
+    <p><a id="blank" href="/page2.html" target="_blank">Open the report in a new tab</a> ·
+       <a id="popup" href="#" onclick="event.preventDefault(); window.open('/page2.html?popup', 'pop', 'width=600,height=500')">window.open()</a> ·
+       <a id="ask" href="#" onclick="event.preventDefault(); log('confirm=' + confirm('Delete the draft?'))">confirm()</a></p>
+  </form>
+  <div class="side">
+    <div id="hit">Click here</div>
+    <div id="spin"></div>
+    <p>The quick brown fox jumps over the lazy dog. ระบบจะส่งรหัส OTP ไปยังหมายเลขโทรศัพท์ที่ลงทะเบียนไว้</p>
+    <div id="log"></div>
+  </div>
+</main>
+<script>
+  const events = (window.__events = []);
+  const log = (window.log = (t) => { events.push({ t: Date.now(), text: t }); document.getElementById("log").textContent = events.slice(-12).map((e) => e.text).join("\n"); });
+  const hit = document.getElementById("hit");
+  hit.addEventListener("mousedown", (e) => { window.__downAt = Date.now(); hit.classList.toggle("on"); log(`mousedown ${e.button} detail=${e.detail}`); });
+  hit.addEventListener("dblclick", () => log("dblclick"));
+  for (const id of ["user", "pass", "otp", "thai"]) {
+    const el = document.getElementById(id);
+    el.addEventListener("keydown", (e) => { window.__keyAt = Date.now(); log(`keydown ${id} ${e.key}`); });
+    el.addEventListener("compositionupdate", (e) => log(`compose ${id} ${e.data}`));
+  }
+  document.getElementById("branch").addEventListener("change", (e) => log("branch=" + e.target.value));
+  document.getElementById("file").addEventListener("change", (e) => log("file=" + [...e.target.files].map((f) => f.name).join(",")));
+  document.addEventListener("click", (e) => log("click " + (e.target.id || e.target.tagName)));
+  addEventListener("wheel", () => (window.__wheel = (window.__wheel ?? 0) + 1));
+  window.setAnim = (on) => document.body.classList.toggle("anim", on);
+</script>
+</body>
+</html>

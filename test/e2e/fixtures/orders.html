@@ -1,0 +1,70 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Orders</title>
+<style>
+  body { font: 14px system-ui; margin: 16px; }
+  td, th { padding: 2px 8px; border-bottom: 1px solid #ddd; }
+  dialog form { display: grid; gap: 8px; }
+</style></head>
+<body>
+<nav><a href="page2.html">Reports</a></nav>
+<h1>Orders</h1>
+<form id="filter">
+  <label>Filter by customer <input id="q" name="q"></label>
+  <button>Apply filter</button>
+</form>
+<button id="new">New order</button>
+<table>
+  <caption>Open orders</caption>
+  <thead><tr><th>Order</th><th>Customer</th><th>Status</th><th>Actions</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+<dialog id="dlg">
+  <form method="dialog">
+    <h2>New order</h2>
+    <label>Customer <input id="customer"></label>
+    <button id="save" value="save">Save</button>
+    <button value="cancel">Cancel</button>
+  </form>
+</dialog>
+<p id="last"></p>
+<script>
+  const rows = document.getElementById("rows");
+  const orders = Array.from({ length: 500 }, (_, i) => ({ id: 1001 + i, customer: `Customer ${i + 1}`, status: "Pending" }));
+  let filter = "";
+  let next = 1501;
+  function row(o) {
+    const tr = document.createElement("tr");
+    tr.dataset.id = o.id;
+    tr.innerHTML = `<td>${o.id}</td><td>${o.customer}</td><td class="status">${o.status}</td><td><button class="ship">Ship</button> <button class="del">Delete</button></td>`;
+    return tr;
+  }
+  function render() {
+    rows.replaceChildren(...orders.filter((o) => o.customer.includes(filter)).map(row));
+  }
+  rows.addEventListener("click", (e) => {
+    const tr = e.target.closest("tr");
+    const o = orders.find((x) => String(x.id) === tr.dataset.id);
+    document.getElementById("last").textContent = `clicked ${e.target.className} on ${o.id}`;
+    if (e.target.classList.contains("ship")) {
+      o.status = "Shipped";
+      tr.querySelector(".status").textContent = "Shipped";
+    } else if (e.target.classList.contains("del")) {
+      orders.splice(orders.indexOf(o), 1);
+      tr.remove();
+    }
+  });
+  document.getElementById("filter").addEventListener("submit", (e) => {
+    e.preventDefault();
+    filter = document.getElementById("q").value;
+    render();
+  });
+  document.getElementById("new").addEventListener("click", () => document.getElementById("dlg").showModal());
+  document.querySelector("#dlg form").addEventListener("submit", (e) => {
+    if (e.submitter?.value !== "save") return;
+    const o = { id: next++, customer: document.getElementById("customer").value, status: "New" };
+    orders.push(o);
+    rows.append(row(o));
+  });
+  render();
+</script>
+</body></html>

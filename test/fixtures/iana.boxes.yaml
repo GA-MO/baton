@@ -1,0 +1,144 @@
+- generic [ref=f2e2] [box=0,0,1265,992]:
+  - banner [ref=f2e3] [box=0,0,1265,290]:
+    - heading [level=1] [ref=f2e4] [box=408,20,450,175]
+    - paragraph [ref=f2e6] [box=348,205,570,65]:
+      - text: The global coordination of the DNS Root, IP addressing, and other Internet protocol resources is performed as the Internet Assigned Numbers Authority (IANA) functions.
+      - link "Learn more." [ref=f2e7] [cursor=pointer] [box=552,248,91,22]:
+        - /url: /about
+  - generic [ref=f2e9] [box=83,315,1100,434]:
+    - generic [ref=f2e10] [box=73,315,1120,322]:
+      - generic [ref=f2e11] [box=83,325,353,302]:
+        - heading [level=2] [ref=f2e12] [box=93,345,333,25]:
+          - link "Domain Names" [ref=f2e13] [cursor=pointer] [box=194,345,131,25]:
+            - /url: /domains
+        - paragraph [ref=f2e14] [box=93,388,333,86]: Management of the DNS Root Zone (assignments of ccTLDs and gTLDs) along with other functions such as the .int and .arpa zones.
+        - list [ref=f2e15] [box=93,493,333,108]:
+          - listitem [ref=f2e16] [box=125,493,301,22]:
+            - link "Root Zone Management" [ref=f2e17] [cursor=pointer] [box=125,493,182,22]:
+              - /url: /domains/root
+          - listitem [ref=f2e18] [box=125,515,301,22]:
+            - link "Database of Top Level Domains" [ref=f2e19] [cursor=pointer] [box=125,515,235,22]:
+              - /url: /domains/root/db
+          - listitem [ref=f2e20] [box=125,536,301,22]:
+            - link ".int Registry" [ref=f2e21] [cursor=pointer] [box=125,536,89,22]:
+              - /url: /domains/int
+          - listitem [ref=f2e22] [box=125,558,301,22]:
+            - link ".arpa Registry" [ref=f2e23] [cursor=pointer] [box=125,558,104,22]:
+              - /url: /domains/arpa
+          - listitem [ref=f2e24] [box=125,579,301,22]:
+            - link "IDN Practices Repository" [ref=f2e25] [cursor=pointer] [box=125,579,185,22]:
+              - /url: /domains/idn-tables
+      - generic [ref=f2e26] [box=456,325,353,302]:
+        - heading [level=2] [ref=f2e27] [box=466,345,333,25]:
+          - link "Number Resources" [ref=f2e28] [cursor=pointer] [box=552,345,161,25]:
+            - /url: /numbers
+        - paragraph [ref=f2e29] [box=466,388,333,65]: Coordination of the global IP and AS number spaces, such as allocations made to Regional Internet Registries.
+        - list [ref=f2e30] [box=466,472,333,43]:
+          - listitem [ref=f2e31] [box=498,472,301,22]:
+            - link "IP Addresses & AS Numbers" [ref=f2e32] [cursor=pointer] [box=498,472,210,22]:
+              - /url: /numbers
+          - listitem [ref=f2e33] [box=498,493,301,22]:
+            - link "Network abuse information" [ref=f2e34] [cursor=pointer] [box=498,493,207,22]:
+              - /url: /help/abuse
+      - generic [ref=f2e35] [box=829,325,353,302]:
+        - heading [level=2] [ref=f2e36] [box=839,345,333,25]:
+          - link "Protocol Assignments" [ref=f2e37] [cursor=pointer] [box=914,345,184,25]:
+            - /url: /protocols
+        - paragraph [ref=f2e38] [box=839,388,333,65]: The central repository for protocol name and number registries used in many Internet protocols.
+        - list [ref=f2e39] [box=839,472,333,65]:
+          - listitem [ref=f2e40] [box=871,472,301,22]:
+            - link "Protocol Registries" [ref=f2e41] [cursor=pointer] [box=871,472,141,22]:
+              - /url: /protocols
+          - listitem [ref=f2e42] [box=871,493,301,22]:
+            - link "Apply for an assignment" [ref=f2e43] [cursor=pointer] [box=871,493,183,22]:
+              - /url: /protocols/apply
+          - listitem [ref=f2e44] [box=871,515,301,22]:
+            - link "Time Zone Database" [ref=f2e45] [cursor=pointer] [box=871,515,154,22]:
+              - /url: /time-zones
+    - textbox "ค้นหา" [ref=f2e52] [box=165,693,496,20]
+  - contentinfo [ref=f2e53] [box=0,774,1265,218]:
+    - generic [ref=f2e54] [box=33,804,1200,188]:
+      - table [ref=f2e55] [box=83,804,509,106]:
+        - rowgroup [ref=f2e56] [box=83,804,509,106]:
+          - row [ref=f2e57] [box=83,804,509,27]:
+            - cell [ref=f2e58] [box=83,804,123,27]:
+              - link "Domain Names" [ref=f2e59] [cursor=pointer] [box=83,809,92,17]:
+                - /url: /domains
+            - cell [ref=f2e60] [box=206,804,386,27]:
+              - list [box=206,809,386,0]:
+                - listitem [ref=f2e61] [box=211,809,107,17]:
+                  - link "Root Zone Registry" [ref=f2e62] [cursor=pointer] [box=211,809,107,17]:
+                    - /url: /domains/root
+                - listitem [ref=f2e63] [box=328,809,72,17]:
+                  - link ".INT Registry" [ref=f2e64] [cursor=pointer] [box=328,809,72,17]:
+                    - /url: /domains/int
+                - listitem [ref=f2e65] [box=410,809,82,17]:
+                  - link ".ARPA Registry" [ref=f2e66] [cursor=pointer] [box=410,809,82,17]:
+                    - /url: /domains/arpa
+                - listitem [ref=f2e67] [box=501,809,85,17]:
+                  - link "IDN Repository" [ref=f2e68] [cursor=pointer] [box=501,809,85,17]:
+                    - /url: /domains/idn-tables
+          - row [ref=f2e69] [box=83,830,509,27]:
+            - cell [ref=f2e70] [box=83,830,123,27]:
+              - link "Number Resources" [ref=f2e71] [cursor=pointer] [box=83,835,113,17]:
+                - /url: /numbers
+            - cell [ref=f2e72] [box=206,830,386,27]:
+              - list [box=206,835,386,0]:
+                - listitem [ref=f2e73] [box=211,835,105,17]:
+                  - link "Number Registries" [ref=f2e74] [cursor=pointer] [box=211,835,105,17]:
+                    - /url: /numbers/registries
+                - listitem [ref=f2e75] [box=326,835,108,17]:
+                  - link "RIR Allocation Data" [ref=f2e76] [cursor=pointer] [box=326,835,108,17]:
+                    - /url: /numbers/allocations/
+                - listitem [ref=f2e77] [box=444,835,106,17]:
+                  - link "Abuse Information" [ref=f2e78] [cursor=pointer] [box=444,835,106,17]:
+                    - /url: /help/abuse
+          - row [ref=f2e79] [box=83,857,509,27]:
+            - cell [ref=f2e80] [box=83,857,123,27]:
+              - link "Protocols" [ref=f2e81] [cursor=pointer] [box=83,862,56,17]:
+                - /url: /protocols
+            - cell [ref=f2e82] [box=206,857,386,27]:
+              - list [box=206,862,386,0]:
+                - listitem [ref=f2e83] [box=211,862,105,17]:
+                  - link "Protocol Registries" [ref=f2e84] [cursor=pointer] [box=211,862,105,17]:
+                    - /url: /protocols
+                - listitem [ref=f2e85] [box=326,862,115,17]:
+                  - link "Time Zone Database" [ref=f2e86] [cursor=pointer] [box=326,862,115,17]:
+                    - /url: /time-zones
+          - row [ref=f2e87] [box=83,883,509,27]:
+            - cell [ref=f2e88] [box=83,883,123,27]:
+              - link "About Us" [ref=f2e89] [cursor=pointer] [box=83,888,55,17]:
+                - /url: /about
+            - cell [ref=f2e90] [box=206,883,386,27]:
+              - list [box=206,888,386,0]:
+                - listitem [ref=f2e91] [box=211,888,31,17]:
+                  - link "News" [ref=f2e92] [cursor=pointer] [box=211,888,31,17]:
+                    - /url: /news
+                - listitem [ref=f2e93] [box=252,888,73,17]:
+                  - link "Performance" [ref=f2e94] [cursor=pointer] [box=252,888,73,17]:
+                    - /url: /performance
+                - listitem [ref=f2e95] [box=335,888,97,17]:
+                  - link "The Organization" [ref=f2e96] [cursor=pointer] [box=335,888,97,17]:
+                    - /url: /about/organization
+                - listitem [ref=f2e97] [box=442,888,42,17]:
+                  - link "Archive" [ref=f2e98] [cursor=pointer] [box=442,888,42,17]:
+                    - /url: /archive
+                - listitem [ref=f2e99] [box=494,888,61,17]:
+                  - link "Contact Us" [ref=f2e100] [cursor=pointer] [box=494,888,61,17]:
+                    - /url: /contact
+      - paragraph [ref=f2e102] [box=83,934,1100,17]:
+        - text: The IANA functions coordinate the Internet’s globally unique identifiers, and are provided by
+        - link "Public Technical Identifiers" [ref=f2e103] [cursor=pointer] [box=605,934,161,17]:
+          - /url: https://pti.icann.org
+        - text: ", an affiliate of"
+        - link "ICANN" [ref=f2e104] [cursor=pointer] [box=849,934,40,17]:
+          - /url: https://www.icann.org/
+        - text: .
+      - generic [ref=f2e105] [box=83,975,1100,17]:
+        - list [box=83,975,1100,0]:
+          - listitem [ref=f2e106] [box=83,975,82,17]:
+            - link "Privacy Policy" [ref=f2e107] [cursor=pointer] [box=83,975,82,17]:
+              - /url: https://www.icann.org/privacy/policy
+          - listitem [ref=f2e108] [box=174,975,98,17]:
+            - link "Terms of Service" [ref=f2e109] [cursor=pointer] [box=174,975,98,17]:
+              - /url: https://www.icann.org/privacy/tos

@@ -1,0 +1,377 @@
+{
+  "meta": {
+    "label": "before",
+    "head": "953baa2",
+    "date": "2026-11-09T00:53:58.591Z",
+    "n": 5,
+    "loadStart": [
+      4.84,
+      5.16,
+      4.71
+    ],
+    "loadEnd": [
+      4.3,
+      5.08,
+      4.84
+    ]
+  },
+  "scenarios": {
+    "async Quick: read right after click": {
+      "group": "wait",
+      "load": [
+        4.69,
+        5.12,
+        4.7
+      ],
+      "ab": {
+        "ok": "0/5",
+        "ms": 150,
+        "calls": 2,
+        "tokens": 97,
+        "chars": 228,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 2464,
+        "calls": 2,
+        "tokens": 193,
+        "chars": 531,
+        "notes": [
+          "\"settled\":{\"ms\":153}",
+          "\"settled\":{\"ms\":154}"
+        ],
+        "extra": {}
+      }
+    },
+    "async Quick: with the guide's explicit wait": {
+      "group": "wait",
+      "load": [
+        5.61,
+        5.31,
+        4.78
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 418,
+        "calls": 2,
+        "tokens": 105,
+        "chars": 250,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 2455,
+        "calls": 2,
+        "tokens": 183,
+        "chars": 496,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "async Slow: read right after click": {
+      "group": "wait",
+      "load": [
+        5.6,
+        5.31,
+        4.79
+      ],
+      "ab": {
+        "ok": "0/5",
+        "ms": 99,
+        "calls": 2,
+        "tokens": 97,
+        "chars": 228,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 4207,
+        "calls": 2,
+        "tokens": 195,
+        "chars": 530,
+        "notes": [
+          "\"settled\":{\"ms\":153}",
+          "\"settled\":{\"ms\":154}"
+        ],
+        "extra": {}
+      }
+    },
+    "async Slow: with the guide's explicit wait": {
+      "group": "wait",
+      "load": [
+        5.8,
+        5.4,
+        4.83
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 1662,
+        "calls": 2,
+        "tokens": 105,
+        "chars": 254,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 3505,
+        "calls": 2,
+        "tokens": 183,
+        "chars": 502,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "async Fetch: read right after click": {
+      "group": "wait",
+      "load": [
+        5.42,
+        5.32,
+        4.82
+      ],
+      "ab": {
+        "ok": "0/5",
+        "ms": 106,
+        "calls": 2,
+        "tokens": 97,
+        "chars": 234,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 2586,
+        "calls": 2,
+        "tokens": 194,
+        "chars": 543,
+        "notes": [
+          "\"settled\":{\"ms\":985}",
+          "\"settled\":{\"ms\":982}"
+        ],
+        "extra": {}
+      }
+    },
+    "async Fetch: with the guide's explicit wait": {
+      "group": "wait",
+      "load": [
+        4.99,
+        5.22,
+        4.79
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 930,
+        "calls": 2,
+        "tokens": 107,
+        "chars": 266,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 3013,
+        "calls": 2,
+        "tokens": 182,
+        "chars": 508,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "async Steps: read right after click": {
+      "group": "wait",
+      "load": [
+        5.14,
+        5.24,
+        4.81
+      ],
+      "ab": {
+        "ok": "0/5",
+        "ms": 111,
+        "calls": 2,
+        "tokens": 97,
+        "chars": 234,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "0/5",
+        "ms": 2234,
+        "calls": 2,
+        "tokens": 191,
+        "chars": 534,
+        "notes": [
+          "\"settled\":{\"ms\":155}",
+          "\"settled\":{\"ms\":153}"
+        ],
+        "extra": {}
+      }
+    },
+    "async Steps: with the guide's explicit wait": {
+      "group": "wait",
+      "load": [
+        5.46,
+        5.31,
+        4.84
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 1425,
+        "calls": 2,
+        "tokens": 105,
+        "chars": 256,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 3041,
+        "calls": 2,
+        "tokens": 181,
+        "chars": 503,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "async Very slow: read right after click": {
+      "group": "wait",
+      "load": [
+        5.13,
+        5.24,
+        4.83
+      ],
+      "ab": {
+        "ok": "0/3",
+        "ms": 94,
+        "calls": 2,
+        "tokens": 97,
+        "chars": 234,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "3/3",
+        "ms": 7912,
+        "calls": 2,
+        "tokens": 196,
+        "chars": 542,
+        "notes": [
+          "\"settled\":{\"ms\":154}"
+        ],
+        "extra": {}
+      }
+    },
+    "async Very slow: with the guide's explicit wait": {
+      "group": "wait",
+      "load": [
+        5.87,
+        5.45,
+        4.91
+      ],
+      "ab": {
+        "ok": "3/3",
+        "ms": 6165,
+        "calls": 2,
+        "tokens": 107,
+        "chars": 264,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "3/3",
+        "ms": 8234,
+        "calls": 2,
+        "tokens": 184,
+        "chars": 507,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "button rendered 1.2 s after load, click by text at once": {
+      "group": "wait",
+      "load": [
+        4.94,
+        5.27,
+        4.88
+      ],
+      "ab": {
+        "ok": "0/5",
+        "ms": 81,
+        "calls": 2,
+        "tokens": 42,
+        "chars": 137,
+        "notes": [
+          "✗ Element '[data-agent-browser-located='true']' is not visible, so the click would not reach it\n"
+        ],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 2431,
+        "calls": 1,
+        "tokens": 57,
+        "chars": 151,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "button rendered 1.2 s after load, guide: wait for it first": {
+      "group": "wait",
+      "load": [
+        5.06,
+        5.29,
+        4.89
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 1310,
+        "calls": 2,
+        "tokens": 30,
+        "chars": 70,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 2233,
+        "calls": 1,
+        "tokens": 53,
+        "chars": 151,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "a Web Worker answers 0.8 s after the click: read right after": {
+      "group": "wait",
+      "load": [
+        5.24,
+        5.32,
+        4.91
+      ],
+      "ab": {
+        "ok": "0/5",
+        "ms": 82,
+        "calls": 2,
+        "tokens": 53,
+        "chars": 145,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 6551,
+        "calls": 2,
+        "tokens": 160,
+        "chars": 461,
+        "notes": [
+          "{\"ms\":5001,\"busy\":\"1 request still open\"}",
+          "{\"ms\":5002,\"busy\":\"1 request still open\"}"
+        ],
+        "extra": {}
+      }
+    }
+  }
+}

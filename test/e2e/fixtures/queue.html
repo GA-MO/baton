@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Queue</title></head>
+<body>
+  <!-- A review queue that shows one item: Delete renders the next item in a new section, so its Delete
+       button is a new element in the same place as the one before. -->
+  <h1>Review queue</h1>
+  <main id="queue"></main>
+  <script>
+    const items = ["Report A", "Report B", "Report C"];
+    window.deleted = [];
+    const show = () => {
+      document.getElementById("queue").innerHTML = `<section aria-label="Item"><h2>${items[0]}</h2><button>Delete</button></section>`;
+      document.querySelector("#queue button").onclick = () => {
+        window.deleted.push(items.shift());
+        show();
+      };
+    };
+    show();
+  </script>
+</body>
+</html>

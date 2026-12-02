@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Shadow</title></head>
+<body>
+  <h1>Newsletter</h1>
+  <x-signup></x-signup>
+  <script>
+    customElements.define("x-signup", class extends HTMLElement {
+      connectedCallback() {
+        this.attachShadow({ mode: "open" }).innerHTML = '<label>Email <input></label> <button id="join" disabled>Join</button>';
+      }
+    });
+  </script>
+</body>
+</html>

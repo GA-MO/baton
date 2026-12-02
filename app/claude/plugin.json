@@ -1,0 +1,6 @@
+{
+  "name": "baton",
+  "version": "__VERSION__",
+  "description": "Let Claude drive your own local Google Chrome through Baton.app on this Mac.",
+  "author": { "name": "GA-MO" }
+}
