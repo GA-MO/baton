@@ -1,6 +1,7 @@
-import { cli, h, icon, shell } from "./lib/cli.js";
+import { cli, h, icon, meter, shell } from "./lib/cli.js";
 import { actionArgs, statusView, waitingTransitions } from "./lib/status-view.js";
 import { popoverView } from "./lib/popover-view.js";
+import { popoverUpdate } from "./lib/update-view.js";
 
 const OPEN_POLL_MS = 2000;
 const BACKGROUND_POLL_MS = 5000;
@@ -15,6 +16,7 @@ let onboardingOffered = false;
 let timer = null;
 let inFlight = false;
 let fittedHeight = 0;
+let update = null;
 
 function moreButton(space) {
   const open = ui.menu === space.id;
@@ -121,6 +123,42 @@ function renderOther(space) {
     ),
     stopConfirm(space),
   ];
+}
+
+/** Moves the percent and the meter of a row already on screen, so the fill glides instead of the row being rebuilt. */
+function setProgress(row, progress) {
+  row.querySelector(".update-pct").textContent = `${progress}%`;
+  row.querySelector(".meter").setAttribute("aria-valuenow", String(progress));
+  row.querySelector(".meter-fill").style.setProperty("--value", `${progress}%`);
+}
+
+/** The footer's update row: an available update with Update, a download's progress, or a failed install with Retry. */
+function renderUpdate() {
+  const view = popoverUpdate(update);
+  const rowWithoutProgress = view && JSON.stringify([view.tone, view.line, view.action?.label, view.detail, view.spinner, view.progress != null]);
+  const shown = $("update").firstElementChild;
+  if (rowWithoutProgress && shown?.dataset.row === rowWithoutProgress) {
+    if (view.progress != null) setProgress(shown, view.progress);
+    return;
+  }
+  const row =
+    view &&
+    h(
+      "section",
+      { class: `update update--${view.tone}${shown ? "" : " update--enter"}`, "data-row": rowWithoutProgress, "aria-live": "polite" },
+      h(
+        "div",
+        { class: "update-head" },
+        view.spinner && h("span", { class: "spinner update-spinner", role: "img", "aria-label": "Installing" }),
+        h("p", { class: "update-line" }, view.line),
+        view.progress != null && h("span", { class: "update-pct num" }, `${view.progress}%`),
+        view.action && h("button", { class: "btn update-btn", "data-key": "update", "data-nav": true, onclick: () => shell.installUpdate().catch(renderError) }, view.action.label),
+      ),
+      view.progress != null && meter(view.progress),
+      view.detail && h("p", { class: "update-detail" }, view.detail),
+    );
+  $("update").replaceChildren(...(row ? [row, h("hr", { class: "sep" })] : []));
+  fit();
 }
 
 function render() {
@@ -305,3 +343,11 @@ window.addEventListener("keydown", (e) => {
 });
 
 tick();
+shell.onUpdate((snapshot) => {
+  update = snapshot;
+  renderUpdate();
+});
+shell.updateState().then((snapshot) => {
+  update ??= snapshot;
+  renderUpdate();
+}, renderError);

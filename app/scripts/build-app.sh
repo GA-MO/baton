@@ -10,7 +10,7 @@ REPO_ROOT="$(cd .. && pwd)"
 APP_NAME="Baton"
 BUNDLE_ID="com.sbpdigital.baton"
 EXECUTABLE="baton"
-VERSION="0.1.0"
+VERSION="0.2.0"
 CLI="baton"
 APP_DIR="build/${APP_NAME}.app"
 

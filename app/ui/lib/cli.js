@@ -78,7 +78,20 @@ export const shell = {
   quit: () => invoke("quit"),
   relaunch: () => invoke("relaunch"),
   openFullDiskAccessSettings: () => invoke("open_full_disk_access_settings"),
+  /** The updater's snapshot now; `onUpdate` calls back with every later one. */
+  updateState: () => invoke("update_state"),
+  onUpdate: (handler) => window.__TAURI__.event.listen("update-state", (e) => handler(e.payload)),
+  checkForUpdates: () => invoke("check_for_updates"),
+  /** Downloads, verifies and installs the available update, then Baton reopens as the new version. */
+  installUpdate: () => invoke("install_update"),
+  /** Resolves to the new snapshot; rejects with a message when the setting cannot be saved. */
+  setAutomaticUpdates: (on) => invoke("set_automatic_updates", { on }),
 };
+
+/** A recessed track with a lit fill, for a download's progress. */
+export function meter(value) {
+  return h("div", { class: "meter", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(value) }, h("div", { class: "meter-fill", style: { "--value": `${value}%` } }));
+}
 
 const SVG = "http://www.w3.org/2000/svg";
 

@@ -333,6 +333,24 @@ kbd {
   animation: var(--spin);
 }
 
+/* A meter is a recess with a lit fill: the same sink as the hand-off track, so progress reads as
+   something filling, not a bar painted on. */
+.meter {
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--sink);
+  box-shadow: var(--shadow-sink);
+  overflow: hidden;
+}
+
+.meter-fill {
+  width: var(--value);
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-accent);
+  transition: width var(--dur-state) var(--ease-settle);
+}
+
 /* A notice asks for the user's eye, so it wears the waiting edge; an error wears the danger rim. */
 .notice {
   padding: 10px var(--space-3);

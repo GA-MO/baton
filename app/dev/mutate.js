@@ -88,6 +88,11 @@ const MUTANTS = [
   ["ui/lib/window-view.js", `[...domains].sort()`, `[...domains]`],
   ["ui/lib/window-view.js", `tone: a.installed ? "ok" : a.detected ? "todo" : "absent"`, `tone: a.installed ? "ok" : "todo"`],
   ["ui/lib/window-view.js", `return new URL(target).host;`, `return target;`],
+  ["ui/lib/update-view.js", `Math.min(100, Math.max(0, Math.floor((received * 100) / total)))`, `Math.floor((received * 100) / total)`],
+  ["ui/lib/update-view.js", `total <= 0 ||`, ``],
+  ["ui/lib/update-view.js", `s.retry === "update" ? { tone: "danger"`, `true ? { tone: "danger"`],
+  ["ui/lib/update-view.js", `action: { ...UPDATE, disabled: true } };\n    case "installing"`, `action: UPDATE };\n    case "installing"`],
+  ["ui/lib/update-view.js", `text: \`Baton is up to date (\${s.current}).\``, `text: "Baton is up to date."`],
 ];
 
 let survived = 0;

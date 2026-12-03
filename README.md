@@ -38,6 +38,8 @@ curl -fsSL https://raw.githubusercontent.com/GA-MO/baton/main/install.sh | bash
 
 [`install.sh`](install.sh) downloads the latest `Baton.dmg`, quits Baton if it is running, copies Baton to `/Applications`, clears its quarantine flag and opens it. Then it runs the app's own `baton setup --cli` for the coding agents it finds (Claude Code, Codex, Cursor), adds `~/.local/bin` to your PATH in `~/.zprofile` if a new terminal would not find `baton`, and ends with `baton agents` and `baton status`. It leaves Claude Desktop alone and never imports sign-ins or reads your Chrome profile. If a step fails, it stops and says which step and what to do next. Run it again to update; once Baton is current, it changes nothing.
 
+Baton 0.2.0 and later update themselves. When a newer version is on GitHub, the menu bar popover and the tray icon's menu show "Baton <version> is available" with Update; Baton downloads it, checks its signature, installs it and reopens as the new version. Baton 0.1.0 has no updater, so if you have 0.1.0, run the command above once more. After that, updates come from the app.
+
 When Baton has never imported your sign-ins, three steps are left for you in the onboarding window: choose the Chrome profile, choose the sites, and import. They decide which of your accounts an agent can reach, so Baton leaves them to you. The window's last step, Agents, checks Claude Desktop when it finds it. Keep it checked to connect Claude Desktop the recommended way, or uncheck it if you don't use Claude Desktop or will install its extension instead; [Claude Desktop, chat](#claude-desktop-chat) has both ways, and you use one.
 
 ### Install with your agent
@@ -167,7 +169,9 @@ Agent browsers that reuse your signed-in sessions usually ship their own browser
 - The browser is Google's Chrome from `/Applications`, started on a separate profile (`~/Library/Application Support/Baton/user-data`). Chrome's usage-statistics reporting is turned off in that profile before each launch.
 - Site data comes from your Chrome profile through an allowlist of domains you name. Data for every other domain is deleted before a file reaches the agent profile. Cookie values stay encrypted, and nothing reads the Keychain or saved passwords.
 - The tool makes no network calls of its own. It talks only to Chrome's debugging port on 127.0.0.1.
-- The app makes no network calls, has no updater and sends no telemetry. Its pages allow only their own files (`default-src 'self'`).
+- The app makes one network request of its own, the update check. When it opens and once a day, it downloads `https://github.com/GA-MO/baton/releases/latest/download/latest.json`, a small file that names the newest version and where to download it. The request is a plain HTTPS GET with the user agent `tauri-plugin-updater/<version>`; it carries no account, ID, settings or task data, and GitHub sees only what it sees of any download, such as your IP address. When there is a newer version and you choose Update, Baton downloads `Baton.app.tar.gz` from the same release and installs it only if its signature matches the public key built into the app.
+- To turn the check off, open Settings and set Check for updates automatically to Off. Baton then contacts GitHub only when you choose Check now or Update. The setting is kept in `~/Library/Application Support/com.sbpdigital.baton/updates.json`.
+- The app sends no telemetry. Its pages allow only their own files (`default-src 'self'`); the update check is made by the app itself, not by its pages.
 - Agent pages open as background windows that stay behind your apps, so the agent never takes focus from the app you are typing in; you watch them in Baton, and Show window brings Chrome forward when you need it. A Dock, Spotlight or Finder open of Chrome goes to your own Chrome, not the agent's. If the agent's Chrome comes forward by itself, the app you were in gets the front back; a click on an agent window, also in Mission Control, brings the agent's Chrome forward.
 
 ## Numbers
@@ -239,11 +243,13 @@ npm --prefix app test        # Baton's view logic
 node app/dev/mutate.js       # injects defects into Baton's view logic and checks that the tests catch each one
 ```
 
-To release, build with `app/scripts/make-dmg.sh` on the commit you tag, then attach the three files:
+To release, build with `app/scripts/make-dmg.sh` on the commit you tag, then make the update that installed apps download. Pack `app/build/Baton.app` as `Baton.app.tar.gz` with `Baton.app/` at the top of the archive. Sign it with the updater key whose public half is `plugins.updater.pubkey` in `app/src-tauri/tauri.conf.json`: a minisign signature over the archive, as `tauri signer sign` writes it, with `version:<version>` in its trusted comment, saved base64-encoded as `Baton.app.tar.gz.sig`. Write `latest.json` with the version, the signature and the archive's URL under `releases/download/v<version>/`, for the platform `darwin-aarch64`. Then attach all six files:
 
 ```bash
-gh release create v0.1.0 app/build/Baton.dmg app/build/Baton.mcpb app/build/Baton.plugin --title "Baton 0.1.0"
+gh release create v0.2.0 app/build/Baton.dmg app/build/Baton.mcpb app/build/Baton.plugin Baton.app.tar.gz Baton.app.tar.gz.sig latest.json --title "Baton 0.2.0"
 ```
+
+A release without `latest.json` leaves every installed Baton on the version it has, and an archive signed with another key is refused by every installed Baton.
 
 Before a release, set the same version in `package.json` (the CLI and the Claude packages), `VERSION` in `app/scripts/build-app.sh` (the app bundle), `app/package.json`, `app/src-tauri/tauri.conf.json` and `app/src-tauri/Cargo.toml`. `npm version <x> --no-git-tag-version` updates `package.json` and `package-lock.json` together, and the next build updates `app/src-tauri/Cargo.lock`.
 

@@ -1,5 +1,6 @@
 mod front;
 mod notify;
+mod update;
 
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
@@ -10,12 +11,12 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::image::Image;
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{IsMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{
     ActivationPolicy, AppHandle, Emitter, LogicalSize, Theme, TitleBarStyle, Manager, PhysicalPosition, Rect, WebviewUrl,
-    WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry,
 };
 
 /// The bundled CLI: <Resources>/<CLI>/bin/<CLI>.js.
@@ -49,6 +50,9 @@ static NEXT_WATCH: AtomicU64 = AtomicU64::new(1);
 /// The one `baton space <id> live` the main window streams from, if any. Like the watch, Baton holds
 /// its only stdin pipe.
 struct Live(Mutex<Option<Child>>);
+
+/// The update lines the tray menu shows now, so it is rebuilt only when they change.
+struct TrayUpdate(Mutex<Option<update::TrayLines>>);
 
 /// When the main window last lost focus. A page popup the live view follows can activate the agent
 /// Chrome; `reclaim_focus` gives the window focus back only right after such a loss.
@@ -417,6 +421,42 @@ fn relaunch(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// The tray menu: an update line and its action when there is one, then Open, Settings and Quit.
+fn tray_menu(app: &AppHandle, update: Option<&update::TrayLines>) -> tauri::Result<Menu<Wry>> {
+    let mut items: Vec<Box<dyn IsMenuItem<Wry>>> = Vec::new();
+    if let Some(update::TrayLines { line, action }) = update {
+        items.push(Box::new(MenuItem::with_id(app, "update-line", line, false, None::<&str>)?));
+        if let Some(action) = action {
+            items.push(Box::new(MenuItem::with_id(app, "update", *action, true, None::<&str>)?));
+        }
+        items.push(Box::new(PredefinedMenuItem::separator(app)?));
+    }
+    items.push(Box::new(MenuItem::with_id(app, "open", "Open Baton", true, Some("CmdOrCtrl+O"))?));
+    items.push(Box::new(MenuItem::with_id(app, "settings", "Settings…", true, Some("CmdOrCtrl+,"))?));
+    items.push(Box::new(PredefinedMenuItem::separator(app)?));
+    items.push(Box::new(MenuItem::with_id(app, "quit", "Quit Baton", true, Some("CmdOrCtrl+Q"))?));
+    let refs: Vec<&dyn IsMenuItem<Wry>> = items.iter().map(|item| item.as_ref()).collect();
+    Menu::with_items(app, &refs)
+}
+
+/// Runs on the main thread, where building and setting a menu do not wait on it, so no other thread
+/// can hold the lock while the main thread waits for it.
+fn refresh_tray(app: &AppHandle, update: Option<update::TrayLines>) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let mut shown = handle.state::<TrayUpdate>().inner().0.lock().unwrap();
+        if *shown == update {
+            return;
+        }
+        let (Some(tray), Ok(menu)) = (handle.tray_by_id(TRAY_ID), tray_menu(&handle, update.as_ref())) else {
+            return;
+        };
+        if tray.set_menu(Some(menu)).is_ok() {
+            *shown = update;
+        }
+    });
+}
+
 fn hide_popover(app: &AppHandle) {
     if let Some(popover) = app.get_webview_window(POPOVER) {
         let _ = popover.hide();
@@ -546,7 +586,9 @@ fn main() {
         .manage(Watcher(Mutex::new(None)))
         .manage(Live(Mutex::new(None)))
         .manage(MainBlurredAt(Mutex::new(None)))
+        .manage(TrayUpdate(Mutex::new(None)))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             run_cli,
             watch_space,
@@ -562,7 +604,11 @@ fn main() {
             fit_popover,
             quit,
             open_full_disk_access_settings,
-            relaunch
+            relaunch,
+            update::update_state,
+            update::check_for_updates,
+            update::install_update,
+            update::set_automatic_updates
         ])
         .setup(|app| {
             app.set_activation_policy(ActivationPolicy::Accessory);
@@ -573,15 +619,7 @@ fn main() {
             if let Ok(query) = std::env::var("BATON_DEV_OPEN_WINDOW") {
                 build_main(app.handle(), &query)?.show()?;
             }
-            let menu = Menu::with_items(
-                app,
-                &[
-                    &MenuItem::with_id(app, "open", "Open Baton", true, Some("CmdOrCtrl+O"))?,
-                    &MenuItem::with_id(app, "settings", "Settings…", true, Some("CmdOrCtrl+,"))?,
-                    &PredefinedMenuItem::separator(app)?,
-                    &MenuItem::with_id(app, "quit", "Quit Baton", true, Some("CmdOrCtrl+Q"))?,
-                ],
-            )?;
+            let menu = tray_menu(app.handle(), None)?;
             TrayIconBuilder::with_id(TRAY_ID)
                 .icon(Image::from_bytes(include_bytes!("../icons/tray.png"))?)
                 .icon_as_template(true)
@@ -596,6 +634,7 @@ fn main() {
                         let _ = open_main_window(app.clone(), None, Some(Section::Settings));
                     }
                     "quit" => app.exit(0),
+                    "update" => update::install_update(app.clone()),
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
@@ -610,6 +649,7 @@ fn main() {
                     }
                 })
                 .build(app)?;
+            update::init(app.handle());
             Ok(())
         })
         .run(tauri::generate_context!())

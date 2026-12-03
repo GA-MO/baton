@@ -1,7 +1,8 @@
-import { cli, h, icon, liveEndpoint, shell } from "./lib/cli.js";
+import { cli, h, icon, liveEndpoint, meter, shell } from "./lib/cli.js";
 import { composeMessage, mouseMessage, routeKey, shortcutCombo, SHORTCUTS, textMessage, usesPage } from "./lib/live-input.js";
 import { agentCursor, FADE_MS, focusesInput, forwardsInput, IDLE, liveReducer, notesBlocked, parseFrame, showsStream, streamOn, toolsFaded } from "./lib/live-view.js";
 import { actionArgs, statusView } from "./lib/status-view.js";
+import { settingsUpdate } from "./lib/update-view.js";
 import {
   POLL_MS,
   actionsKey,
@@ -57,6 +58,9 @@ const ui = {
   sideCollapsed: prefs.get("sidebarCollapsed", false) === true,
   timelineOpen: prefs.get("timelineOpen", false) === true,
   switcherOpen: false,
+  /** The updater's snapshot. */
+  update: null,
+  updateSaveError: null,
 };
 
 const visible = () => ui.shown && document.visibilityState === "visible";
@@ -1175,7 +1179,57 @@ function renderSettings(page) {
       ),
       h("button", { class: "btn", onclick: () => shell.openFullDiskAccessSettings() }, "Open Privacy settings"),
     ),
+    ui.update && updatesPanel(ui.update),
   );
+}
+
+/** Baton's version and its one update action, then whether it checks by itself. */
+function updatesPanel(snapshot) {
+  const u = settingsUpdate(snapshot);
+  const run = u.action.kind === "install" ? shell.installUpdate : shell.checkForUpdates;
+  const choice = (label, on) =>
+    snapshot.automatic === on
+      ? h("span", { class: "handoff-lit" }, label)
+      : h("button", { onclick: () => setAutomaticUpdates(on) }, label);
+  return h(
+    "section",
+    { class: "panel setting-group", "aria-label": "Updates" },
+    h(
+      "div",
+      { class: "setting" },
+      h(
+        "div",
+        { class: "setting-text" },
+        h("h2", { class: "setting-h" }, "Updates", u.busy && h("span", { class: "spinner", role: "img", "aria-label": "Working" })),
+        h("p", { class: "setting-p", "aria-live": "polite" }, u.text),
+        u.progress != null && h("div", { class: "setting-progress" }, meter(u.progress), h("span", { class: "num" }, `${u.progress}%`)),
+        u.error && h("p", { class: "notice notice--danger setting-notice" }, u.error),
+      ),
+      h("button", { class: u.action.primary ? "cta" : "btn", disabled: u.action.disabled === true, onclick: () => run() }, u.action.label),
+    ),
+    h(
+      "div",
+      { class: "setting" },
+      h(
+        "div",
+        { class: "setting-text" },
+        h("h2", { class: "setting-h" }, "Check for updates automatically"),
+        h("p", { class: "setting-p" }, "When Baton opens and once a day, it asks GitHub for latest.json, a small file that names the newest version. The request carries no account, ID or task data. When this is off, Baton contacts GitHub only when you choose Check now."),
+        ui.updateSaveError && h("p", { class: "notice notice--danger setting-notice" }, ui.updateSaveError),
+      ),
+      h("div", { class: "handoff setting-switch", role: "group", "aria-label": "Check for updates automatically" }, choice("On", true), choice("Off", false)),
+    ),
+  );
+}
+
+async function setAutomaticUpdates(on) {
+  try {
+    ui.update = await shell.setAutomaticUpdates(on);
+    ui.updateSaveError = null;
+  } catch (error) {
+    ui.updateSaveError = String(error?.message ?? error);
+  }
+  if (ui.section === "settings") renderSettings($("page"));
 }
 
 // ---------- frame ----------
@@ -1362,6 +1416,25 @@ window.__TAURI__.event.listen("main-visible", (e) => {
   schedule();
 });
 window.__TAURI__.event.listen("space-watch", (e) => onWatch(e.payload));
+/** A download's next percent moves the meter in place, so it glides and focus stays where it was. */
+function setSettingsProgress(progress) {
+  const row = document.querySelector(".setting-progress");
+  if (!row || progress == null) return false;
+  row.querySelector(".num").textContent = `${progress}%`;
+  row.querySelector(".meter").setAttribute("aria-valuenow", String(progress));
+  row.querySelector(".meter-fill").style.setProperty("--value", `${progress}%`);
+  return true;
+}
+
+const onUpdate = (snapshot) => {
+  const before = ui.update;
+  ui.update = snapshot;
+  if (ui.section !== "settings") return;
+  if (before?.phase === "downloading" && snapshot.phase === "downloading" && setSettingsProgress(settingsUpdate(snapshot).progress)) return;
+  renderSettings($("page"));
+};
+shell.onUpdate(onUpdate);
+shell.updateState().then((snapshot) => ui.update ?? onUpdate(snapshot));
 window.__TAURI__.event.listen("main-select", ({ payload: { space, section } }) => {
   if (space == null) return go(section);
   if (ui.section !== "spaces") go("spaces");
