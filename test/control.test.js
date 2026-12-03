@@ -233,7 +233,7 @@ test("the agent is detected from the environment once, when the space is created
     assert.equal(await detect({ CLAUDECODE: "1" }), "Claude");
     assert.equal(await detect({ CODEX_THREAD_ID: "019a" }), "Codex");
     assert.equal(await detect({ CODEX_SANDBOX: "seatbelt" }), "Codex");
-    assert.equal(await detect({ CURSOR_AGENT: "1" }), "Cursor");
+    assert.equal(await detect({ CURSOR_AGENT: "1" }), "Grok Build");
     assert.equal(await detect({ CLAUDECODE: "" }), "Agent", "an empty variable is not a marker");
     assert.equal(await detect({}), "Agent");
   } finally {
@@ -385,4 +385,26 @@ test("a space handed to the user stays while the agent Chrome's page list cannot
   } finally {
     await chrome.close();
   }
+});
+
+test("the step a taken-over run did not take is kept for the overlay, and the next run that holds the space drops it", async () => {
+  const p = tmpHome();
+  const id = spaceWithPage(p);
+  const { run } = fakeRun(p);
+  const page = (await run.taskSpace(id)).page("p1");
+  writeControl(p, id, "user");
+  await rejectsWith(page.goto("https://example.com/orders?token=S3CRET"), "user-control");
+  const noted = loadSpace(p, id);
+  assert.equal(noted.state, "live");
+  const step = /** @type {any} */ (noted).record.nextStep;
+  assert.equal(step.text, "Go to https://example.com/orders", "the URL without its query, as the timeline keeps it");
+  assert.ok(Math.abs(Date.parse(step.at) - Date.now()) < 60_000);
+  await rejectsWith(page.click("#save", { label: "Save the order" }), "user-control");
+  assert.equal(/** @type {any} */ (loadSpace(p, id)).record.nextStep.text, "Save the order");
+  run.spaces.get(id)?._release();
+
+  clearUserControl(p, id);
+  const next = fakeRun(p).run;
+  await next.taskSpace(id);
+  assert.equal(/** @type {any} */ (loadSpace(p, id)).record.nextStep, undefined);
 });

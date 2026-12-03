@@ -1,8 +1,4 @@
 // @ts-check
-// A task space's live timeline: `spaces/<id>.actions.jsonl`, one JSON line per page-driving call, for
-// the app to show while the space runs. Only the lease holder appends. A line holds metadata only:
-// never typed text, file contents, cookie or authorization values, or page text. The file is deleted
-// when the space finishes or is stopped, so nothing accumulates.
 
 import fs from "node:fs";
 import path from "node:path";

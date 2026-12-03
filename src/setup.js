@@ -7,19 +7,22 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { BatonError } from "./errors.js";
+import { linkRoot, nodeFor } from "./install.js";
 
 /**
  * `env` names variables each coding agent sets in the shell commands it runs (read from each one's
  * 2026-10 build): Claude Code sets CLAUDECODE=1, Codex sets CODEX_THREAD_ID (and CODEX_SANDBOX inside
- * its sandbox), Cursor's agent sets CURSOR_AGENT=1. Claude Desktop sets nothing, so its config entry
- * sets BATON_AGENT to its id. `label` is the short name the app shows for the agent.
+ * its sandbox), Grok Build's agent (formerly Cursor) sets CURSOR_AGENT=1. Claude Desktop sets nothing,
+ * so its config entry sets BATON_AGENT to its id. `homeEnv` names a variable that moves an agent's
+ * folder from `root`, as GROK_HOME moves the Grok Build CLI's ~/.grok; a relative value resolves
+ * against the current directory.
  */
 export const AGENTS = /** @type {const} */ ([
   { id: "claude-code", name: "Claude Code", label: "Claude", env: ["CLAUDECODE"], install: { kind: "skill", root: ".claude" } },
   { id: "codex", name: "Codex", label: "Codex", env: ["CODEX_THREAD_ID", "CODEX_SANDBOX"], install: { kind: "skill", root: ".codex" } },
-  { id: "cursor", name: "Cursor", label: "Cursor", env: ["CURSOR_AGENT"], install: { kind: "skill", root: ".cursor" } },
+  { id: "cursor", name: "Grok Build", label: "Grok Build", env: ["CURSOR_AGENT"], install: { kind: "skill", root: ".cursor" } },
+  { id: "grok", name: "Grok Build CLI", label: "Grok Build", env: [], install: { kind: "skill", root: ".grok", homeEnv: "GROK_HOME" } },
   { id: "claude-desktop", name: "Claude Desktop", label: "Claude", env: [], install: { kind: "mcp", app: "Claude.app", support: "Library/Application Support/Claude" } },
 ]);
 /** @typedef {(typeof AGENTS)[number]} Agent */
@@ -29,8 +32,8 @@ export function detectAgent(env) {
   return (AGENTS.find((a) => a.id === env.BATON_AGENT) ?? AGENTS.find((a) => a.env.some((v) => env[v])))?.label ?? "Agent";
 }
 
-const SKILL_DIR = fileURLToPath(new URL("../skill", import.meta.url));
-const BIN = fileURLToPath(new URL("../bin/baton.js", import.meta.url));
+const SKILL_DIR = path.join(linkRoot(), "skill");
+const BIN = path.join(linkRoot(), "bin", "baton.js");
 const WRAPPER_MARK = "# Written by `baton setup --cli`; run it again to update this file.";
 const DESKTOP_CONFIG = "claude_desktop_config.json";
 const BACKUP_SUFFIX = ".baton-backup";
@@ -39,16 +42,21 @@ const BACKUP_SUFFIX = ".baton-backup";
 /** @typedef {{ applications?: string[] }} Where */
 
 /** @param {string} home @param {Agent & { install: { kind: "skill" } }} agent */
-const skillPath = (home, agent) => path.join(home, agent.install.root, "skills", "baton");
+function skillRoot(home, agent) {
+  const moved = "homeEnv" in agent.install ? process.env[agent.install.homeEnv] : undefined;
+  return moved ? path.resolve(moved) : path.join(home, agent.install.root);
+}
+/** @param {string} home @param {Agent & { install: { kind: "skill" } }} agent */
+const skillPath = (home, agent) => path.join(skillRoot(home, agent), "skills", "baton");
 /** @param {string} home @param {Agent & { install: { kind: "mcp" } }} agent */
 const configPath = (home, agent) => path.join(home, agent.install.support, DESKTOP_CONFIG);
 
-/** `~/…` for display, as the app shows it. @param {string} home @param {string} file */
+/** @param {string} home @param {string} file */
 const tilde = (home, file) => (file.startsWith(`${home}${path.sep}`) ? `~${file.slice(home.length)}` : file);
 
 /** @param {string} home @param {Agent} agent @param {Where} where */
 function detected(home, agent, where) {
-  if (agent.install.kind === "skill") return fs.existsSync(path.join(home, agent.install.root));
+  if (agent.install.kind === "skill") return fs.statSync(skillRoot(home, agent), { throwIfNoEntry: false })?.isDirectory() ?? false;
   const { app, support } = agent.install;
   // Claude Desktop counts as found when its app is in /Applications or ~/Applications, or it has run once.
   const applications = where.applications ?? ["/Applications", path.join(home, "Applications")];
@@ -80,7 +88,7 @@ function isBatonSkill(dir) {
 /**
  * One row per agent. `kind` says how the agent gets Baton: "skill" (a link at `path`) or "mcp" (the
  * server in the config file at `path`). A skill counts as installed when its path links to any baton
- * skill directory: this package's, or another copy such as the one inside Baton.app; `target` is the
+ * skill directory: this package's, or another copy such as an older install's; `target` is the
  * directory the link resolves to. The MCP server counts as installed when the config has Baton's entry
  * or Claude Desktop has the Baton extension (`via` says which).
  * @param {string} home @param {Where} [where]
@@ -135,16 +143,9 @@ function wrapperText(node, bin) {
 
 /** @param {string} file @param {string} text @returns {SetupResult} */
 function writeWrapper(file, text) {
-  let current;
-  try {
-    const st = fs.lstatSync(file);
-    if (!st.isFile()) return "conflict";
-    current = fs.readFileSync(file, "utf8");
-  } catch (e) {
-    if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ENOENT") throw e;
-  }
-  if (current !== undefined && !current.includes(WRAPPER_MARK)) return "conflict";
-  if (current === text) return "unchanged";
+  const state = wrapperState(file, text);
+  if (state === "foreign") return "conflict";
+  if (state === "ours") return "unchanged";
   writeAtomic(file, text, 0o755);
   return "installed";
 }
@@ -220,15 +221,48 @@ function hasBatonExtension(home, support) {
   });
 }
 
+/** @param {string} home @param {Where} [where] */
+export function linkStates(home, where = {}) {
+  const agents = AGENTS.filter((a) => detected(home, a, where)).map((a) => {
+    if (a.install.kind === "skill") {
+      const file = skillPath(home, /** @type {any} */ (a));
+      return { id: a.id, name: a.name, kind: a.install.kind, path: tilde(home, file), state: skillLinkState(file), launcher: null };
+    }
+    const file = configPath(home, /** @type {any} */ (a));
+    const base = { id: a.id, name: a.name, kind: a.install.kind, path: tilde(home, file) };
+    if (hasBatonExtension(home, a.install.support)) return { ...base, state: /** @type {const} */ ("extension"), launcher: null };
+    const current = desktopEntryState(file);
+    const entry = current.config?.mcpServers?.baton;
+    if (current.state !== "ours") return { ...base, state: current.state, launcher: null };
+    const same = JSON.stringify(entry) === JSON.stringify(desktopEntry(nodeFor()));
+    return { ...base, state: same ? /** @type {const} */ ("ours") : /** @type {const} */ ("stale"), launcher: [entry.command, ...entry.args.slice(0, -1)] };
+  });
+  const wrapper = path.join(home, ".local", "bin", "baton");
+  return { agents, cli: { path: tilde(home, wrapper), state: wrapperState(wrapper, wrapperText(nodeFor(), BIN)) } };
+}
+
+/** @param {string} file @param {string} text @returns {"ours" | "absent" | "stale" | "foreign"} */
+function wrapperState(file, text) {
+  try {
+    if (!fs.lstatSync(file).isFile()) return "foreign";
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code === "ENOENT") return "absent";
+    throw e;
+  }
+  const current = fs.readFileSync(file, "utf8");
+  if (!current.includes(WRAPPER_MARK)) return "foreign";
+  return current === text ? "ours" : "stale";
+}
+
 /**
- * @param {string} home @param {{ agents?: string[], cli: boolean, node?: string } & Where} opts `agents`
- * defaults to every detected agent; `node` is the runtime the wrapper and the MCP entry start (the app
- * passes its bundled one by running baton with it).
+ * @param {string} home @param {{ agents?: string[], cli: boolean } & Where} opts `agents` defaults to
+ * every detected agent.
  */
 export function setup(home, opts) {
   const unknown = (opts.agents ?? []).filter((id) => !AGENTS.some((a) => a.id === id));
   if (unknown.length) throw new BatonError("usage", `unknown agent ${unknown.join(", ")}; choose from ${AGENTS.map((a) => a.id).join(", ")}`);
-  const node = opts.node ?? process.execPath;
+  const wrapper = path.join(home, ".local", "bin", "baton");
+  const node = nodeFor();
   const chosen = AGENTS.filter((a) => (opts.agents ? opts.agents.includes(a.id) : detected(home, a, opts)));
   const agents = chosen.map((a) => {
     if (a.install.kind === "mcp") {
@@ -248,7 +282,6 @@ export function setup(home, opts) {
     }
     return { id: a.id, kind: a.install.kind, path: tilde(home, file), result, restart: null };
   });
-  const wrapper = path.join(home, ".local", "bin", "baton");
   const cli = opts.cli ? { path: tilde(home, wrapper), result: writeWrapper(wrapper, wrapperText(node, BIN)) } : null;
   return { agents, cli };
 }

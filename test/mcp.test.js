@@ -2,10 +2,12 @@
 // `baton mcp` without a browser: the protocol, the tools, and the guide made from SKILL.md. Scripts
 // against a real Chrome are in test/e2e/mcp.js.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import path from "node:path";
 import readline from "node:readline";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { mcpGuide } from "../src/guide.js";
 import { tempDir } from "./tmp.js";
 
@@ -85,14 +87,27 @@ test("bad calls get errors that say what to do, not crashes", async () => {
 
 test("the Desktop extension and the Cowork plugin start the same server, named as Claude, with the tools it serves", async () => {
   const { TOOLS } = await import("../src/mcp.js");
-  const claude = (/** @type {string} */ f) => JSON.parse(fs.readFileSync(new URL(`../app/claude/${f}`, import.meta.url), "utf8"));
+  const claude = (/** @type {string} */ f) => JSON.parse(fs.readFileSync(new URL(`../claude/${f}`, import.meta.url), "utf8"));
   const manifest = claude("mcpb-manifest.json");
   const plugin = claude("plugin-mcp.json").mcpServers.baton;
   assert.equal(manifest.server.entry_point, "server/baton-mcp.sh");
   assert.deepEqual(manifest.server.mcp_config, { command: "/bin/sh", args: ["${__dirname}/server/baton-mcp.sh"], env: { BATON_AGENT: "claude-desktop" } });
   assert.deepEqual(plugin, { command: "/bin/sh", args: ["${CLAUDE_PLUGIN_ROOT}/server/baton-mcp.sh"], env: { BATON_AGENT: "claude-desktop" } });
   assert.deepEqual(manifest.tools.map((/** @type {any} */ t) => t.name), TOOLS.map((t) => t.name));
-  assert.match(fs.readFileSync(new URL("../app/claude/baton-mcp.sh", import.meta.url), "utf8"), /Contents\/Resources\/baton\/bin\/baton\.js" mcp$/m);
+});
+
+test("baton-mcp.sh starts baton mcp with the installed baton's own Node.js, and says how to install it when there is none", () => {
+  const script = fileURLToPath(new URL("../claude/baton-mcp.sh", import.meta.url));
+  const home = fs.realpathSync(tempDir("baton-mcp-home-"));
+  const missing = spawnSync("/bin/sh", [script], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: home } });
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /the baton command is not installed .* run: curl -fsSL https:\/\/raw\.githubusercontent\.com\/GA-MO\/baton\/main\/install\.sh \| bash, then reopen Claude\./);
+  const current = path.join(home, ".local", "share", "baton", "current");
+  fs.mkdirSync(current, { recursive: true });
+  fs.writeFileSync(path.join(current, "node"), '#!/bin/sh\necho "$@"\n', { mode: 0o755 });
+  const started = spawnSync("/bin/sh", [script], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: home } });
+  assert.equal(started.status, 0, started.stderr);
+  assert.equal(started.stdout, `${path.join(current, "bin", "baton.js")} mcp\n`);
 });
 
 test("the guide is SKILL.md without its shell-only parts, and the instructions carry every core rule", () => {

@@ -3,13 +3,13 @@
 // the SiteFilter allows. Each importable item is one entry in ITEMS. Cookie values stay encrypted.
 // Nothing reads the Keychain, Login Data, Web Data, or Local/Session Storage.
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { BatonError } from "./errors.js";
 import { isProfileInUse } from "./browser.js";
-import { BOOKMARKS_SNAPSHOT, HISTORY_SNAPSHOT, IMPORT_RECORD, loadSqlite, writeHistorySnapshot } from "./imported.js";
+import { BOOKMARKS_SNAPSHOT, HISTORY_SNAPSHOT, IMPORT_RECORD, UNDECRYPTABLE_COOKIE, loadSqlite, writeHistorySnapshot } from "./imported.js";
 import { ensureDirs } from "./store.js";
 
 /** @typedef {import("./store.js").Paths} Paths */
@@ -75,14 +75,15 @@ export function urlAllowed(filter, url) {
 /**
  * One importable thing in a Chrome profile. `build` writes the filtered copy of `source` to the temp
  * path that `stage` hands out and returns how many entries it kept. `name` is its key in `import --json`.
- * @typedef {{ name: string, source: string, unit: string, build: (ctx: BuildContext) => Promise<number> }} ImportItem
+ * @typedef {{ count: number, undecryptable?: number }} Built
+ * @typedef {{ name: string, source: string, unit: string, build: (ctx: BuildContext) => Promise<Built> }} ImportItem
  * @typedef {{ src: string, dst: string, importedDir: string, filter: SiteFilter, stage: (target: string, extraRemovals?: string[]) => string }} BuildContext
  * `dst` is where the item lands in the agent profile; `stage(target)` registers an absolute target path
  * and returns the temp path to build it at.
  */
 
 /**
- * @param {{ rules: TableRule[], count: string, snapshot?: (filtered: string, ctx: BuildContext) => Promise<void> }} spec
+ * @param {{ rules: TableRule[], count: string, dropUndecryptable?: string, snapshot?: (filtered: string, ctx: BuildContext) => Promise<void> }} spec
  * `snapshot` runs on the finished filtered copy.
  * @returns {ImportItem["build"]}
  */
@@ -92,16 +93,18 @@ function sqliteItem(spec) {
     await sqliteBackup(ctx.src, tmp);
     const { DatabaseSync } = await loadSqlite();
     const db = new DatabaseSync(tmp);
-    let count;
+    /** @type {Built} */
+    let built;
     try {
       filterDatabase(db, spec.rules, ctx.filter);
+      const undecryptable = spec.dropUndecryptable === undefined ? undefined : Number(db.prepare(spec.dropUndecryptable).run().changes);
       db.exec("VACUUM");
-      count = Number(/** @type {any} */ (db.prepare(spec.count).get()).n);
+      built = { count: Number(/** @type {any} */ (db.prepare(spec.count).get()).n), ...(undecryptable === undefined ? {} : { undecryptable }) };
     } finally {
       db.close();
     }
     await spec.snapshot?.(tmp, ctx);
-    return count;
+    return built;
   };
 }
 
@@ -208,6 +211,7 @@ export const ITEMS = [
     build: sqliteItem({
       rules: [{ table: "meta", keep: "all" }, { table: "cookies", column: "host_key", holds: "host" }],
       count: "SELECT count(*) AS n FROM cookies",
+      dropUndecryptable: `DELETE FROM cookies WHERE ${UNDECRYPTABLE_COOKIE}`,
     }),
   },
   {
@@ -270,7 +274,7 @@ export const ITEMS = [
       const text = JSON.stringify(bookmarks, null, 3);
       fs.writeFileSync(ctx.stage(ctx.dst, [`${ctx.dst}.bak`]), text, { mode: 0o600 });
       fs.writeFileSync(ctx.stage(path.join(ctx.importedDir, BOOKMARKS_SNAPSHOT)), text, { mode: 0o600 });
-      return count;
+      return { count };
     },
   },
   {
@@ -296,7 +300,7 @@ export const ITEMS = [
         );
         origins.add(dir.origin);
       }
-      return origins.size;
+      return { count: origins.size };
     },
   },
 ];
@@ -373,8 +377,63 @@ export function filterBookmarks(file, filter) {
 
 const PROFILE_DIR = /^(Default|Profile (\d+))$/;
 
+export const FULL_DISK_ACCESS = `open "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"`;
+
+/**
+ * macOS lets only apps the user allowed read another app's data, and Chrome's folder carries that
+ * protection: reading it fails with EPERM, while stat works.
+ * @param {string} chromeDir @returns {{ state: "readable" } | { state: "missing" } | { state: "denied", host: Host }}
+ */
+export function chromeAccess(chromeDir) {
+  try {
+    fs.readdirSync(chromeDir);
+    return { state: "readable" };
+  } catch (e) {
+    const code = /** @type {NodeJS.ErrnoException} */ (e).code;
+    if (code === "ENOENT") return { state: "missing" };
+    if (code === "EPERM" || code === "EACCES") return { state: "denied", host: hostApp(process.env) };
+    throw e;
+  }
+}
+
+/** @param {string} chromeDir @param {string} app */
+export function chromeDeniedMessage(chromeDir, app) {
+  return `macOS does not let ${app} read Google Chrome's profiles in ${chromeDir}. Give ${app} Full Disk Access: run ${FULL_DISK_ACCESS}, turn on ${app}, then quit and reopen it`;
+}
+
+/** @param {string} chromeDir */
+function assertChromeReadable(chromeDir) {
+  const access = chromeAccess(chromeDir);
+  if (access.state === "missing") throw new ImportError(`no Chrome profiles in ${chromeDir}; open Google Chrome once, then try again`);
+  if (access.state === "denied") throw new BatonError("error", chromeDeniedMessage(chromeDir, access.host.name));
+}
+
+/**
+ * `agentApp`: an agent's own app, whose shell the user does not run `baton import` in. Only Claude
+ * Desktop is known: its shells carry its bundle id (measured on macOS 27.0.1).
+ * @typedef {{ name: string, agentApp: boolean }} Host
+ */
+const AGENT_APPS = new Set(["com.anthropic.claudefordesktop"]);
+
+/**
+ * The app macOS asks about for this process: the one that started it, named by the bundle id macOS
+ * puts in its environment, such as Terminal, iTerm or Claude.
+ * @param {NodeJS.ProcessEnv} env @returns {Host}
+ */
+export function hostApp(env) {
+  const id = env.__CFBundleIdentifier;
+  const agentApp = id !== undefined && AGENT_APPS.has(id);
+  if (id && /^[\w.-]+$/.test(id)) {
+    const found = spawnSync("/usr/bin/mdfind", [`kMDItemCFBundleIdentifier == '${id}'`], { encoding: "utf8", timeout: 2000 }).stdout?.split("\n").find((l) => l.endsWith(".app"));
+    if (found) return { name: path.basename(found, ".app"), agentApp };
+  }
+  const name = env.TERM_PROGRAM === "Apple_Terminal" ? "Terminal" : env.TERM_PROGRAM?.replace(/\.app$/, "") || "the app you run baton in";
+  return { name, agentApp };
+}
+
 /** `lastUsed` marks the profile Chrome opened last, the likely one to import from. @param {string} chromeDir */
 export function listChromeProfiles(chromeDir) {
+  assertChromeReadable(chromeDir);
   /** @type {{ info_cache?: Record<string, { name?: string }>, last_used?: string }} */
   let state = {};
   try {
@@ -391,13 +450,14 @@ export function listChromeProfiles(chromeDir) {
 /** The source profile directory, refused unless it is one of Chrome's own. @param {string} chromeDir @param {string} fromProfile */
 export function chromeProfileDir(chromeDir, fromProfile) {
   if (!PROFILE_DIR.test(fromProfile)) throw new ImportError(`--from must be a Chrome profile directory like "Default" or "Profile 1"; see \`baton profiles\``);
+  assertChromeReadable(chromeDir);
   const dir = path.join(chromeDir, fromProfile);
   if (!fs.existsSync(dir)) throw new ImportError(`no Chrome profile at ${dir}`);
   return dir;
 }
 
 /**
- * @typedef {{ name: string, unit: string, status: "imported", count: number } | { name: string, unit: string, status: "absent" }} ItemResult
+ * @typedef {{ name: string, unit: string, status: "imported" } & Built | { name: string, unit: string, status: "absent" }} ItemResult
  */
 
 /**
@@ -432,8 +492,8 @@ export async function importProfile(p, req) {
         results.push({ name: item.name, unit: item.unit, status: "absent" });
         continue;
       }
-      const count = await item.build({ src, dst: path.join(dstDir, item.source), importedDir: p.imported, filter: req.filter, stage: stageAt });
-      results.push({ name: item.name, unit: item.unit, status: "imported", count });
+      const built = await item.build({ src, dst: path.join(dstDir, item.source), importedDir: p.imported, filter: req.filter, stage: stageAt });
+      results.push({ name: item.name, unit: item.unit, status: "imported", ...built });
     }
     /** @type {import("./imported.js").ImportRecord} */
     const record = { at: new Date().toISOString(), from: req.fromProfile, filter: req.filter };

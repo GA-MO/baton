@@ -12,15 +12,14 @@
 //   launch.lock         held while starting or stopping Chrome
 //   browser.json        the agent Chrome's pid and endpoint as last confirmed by the process table (browser.js)
 //   redirect.json       the pid of the redirect-opens.jxa watcher and of the Chrome it watches (browser.js)
+//   overlay.json        the overlay setting, {"cursor": true} after `baton overlay --cursor on` (overlay.js)
+//   overlay-listener.json  the pid, Chrome pid and version of the overlay listener (overlay-listener.js)
+//   overlay-listener.lock  held by the one overlay listener that runs
 //   raised              when Show window or a raising handOff last activated the agent Chrome, in epoch ms
 //   diagnostics/        render-hang-<time>.json: what an agent Chrome that stopped rendering looked like
 //                       before Baton restarted it, the newest 20 (render-hang.js)
 //   imported/           read-only snapshots of imported history and bookmarks, for history.search()
 //   cache/              Node compile cache
-//
-// A space file has one writer at a time: the lease holder. Concurrent agents use different spaces,
-// so they never write the same file. The control file belongs to the human (the app or `baton space`),
-// so taking over never writes the record a run may be saving. Chrome is the truth about which tabs exist.
 
 import fs from "node:fs";
 import os from "node:os";
@@ -36,9 +35,12 @@ import { BatonError } from "./errors.js";
 /** @typedef {{ label: string, targetId: string, origin: PageOrigin, refs?: RefTable }} PageRecord */
 /**
  * `agent` and `startedAt` are set once at creation; records written before them have neither.
- * `helpReason` is present while a `requestHelp()` waits for the user. `finishedBy: "idle"` marks a
+ * `helpReason` is present while a `requestHelp()` waits for the user. `nextStep` is the step a run was
+ * about to take when it found the space taken over, for the overlay to show. `kept` marks the pages a
+ * `finish({ keep })` left to the user, which carry no overlay. `finishedBy: "idle"` marks a
  * tombstone of a space baton finished because nobody used it (space.js, finishUnneededSpaces).
- * @typedef {{ id: number, name: string, nextLabel: number, pages: PageRecord[], agent?: string, startedAt?: string, helpReason?: string, finishedBy?: "idle" }} SpaceRecord
+ * @typedef {{ text: string, at: string }} NextStep
+ * @typedef {{ id: number, name: string, nextLabel: number, pages: PageRecord[], agent?: string, startedAt?: string, helpReason?: string, nextStep?: NextStep, kept?: true, finishedBy?: "idle" }} SpaceRecord
  */
 /** @typedef {{ state: "live", record: SpaceRecord } | { state: "finished", finishedBy?: "idle" } | { state: "missing" }} LoadResult */
 
@@ -75,6 +77,8 @@ export function paths(home) {
     launchLock: path.join(home, "launch.lock"),
     endpoint: path.join(home, "browser.json"),
     redirect: path.join(home, "redirect.json"),
+    overlay: path.join(home, "overlay.json"),
+    overlayListener: path.join(home, "overlay-listener.json"),
     raised: path.join(home, "raised"),
     diagnostics: path.join(home, "diagnostics"),
   };
@@ -156,6 +160,7 @@ export function parseSpaceRecord(text, id) {
     Number.isInteger(r.nextLabel) && Array.isArray(r.pages) &&
     r.pages.every((/** @type {any} */ pg) => typeof pg.label === "string" && typeof pg.targetId === "string" && ["agent", "popup", "adopted"].includes(pg.origin));
   if (!ok) throw new Error(`task space record ${id} is corrupt`);
+  if (r.nextStep !== undefined && !(typeof r.nextStep?.text === "string" && typeof r.nextStep.at === "string")) delete r.nextStep;
   return { ...r, pages: r.pages.map((/** @type {PageRecord} */ pg) => (pg.refs && !Number.isInteger(pg.refs.next) ? { ...pg, refs: retire(pg.refs) } : pg)) };
 }
 
@@ -299,6 +304,15 @@ export function spaceState(control, leasePid) {
   if (control === "stopped") return "stopped";
   if (control === "user") return "waiting";
   return leasePid === undefined ? "idle" : "running";
+}
+
+/** When the control file was last written, in ms; undefined while there is none. @param {Paths} p @param {number} id */
+export function controlWrittenAt(p, id) {
+  try {
+    return fs.statSync(controlFile(p, id)).mtimeMs;
+  } catch {
+    return undefined;
+  }
 }
 
 /** When the space last changed: its record or its control file. @param {Paths} p @param {number} id */

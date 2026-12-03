@@ -88,3 +88,14 @@ test("without --json, errors stay on stderr as text", () => {
   assert.equal(r.stdout, "");
   assert.match(r.stderr, /^baton: /);
 });
+
+test("doctor refuses unknown options, arguments and relative or empty directories before checking anything", () => {
+  for (const args of [["--bogus"], ["--fix=yes"], ["extra"], ["--home-dir", ""], ["--home-dir", "rel/home"], ["--chrome-app", "Chrome.app"], ["--chrome-dir", ""], ["--apps-dir", "."]]) {
+    const r = baton(["doctor", ...args]);
+    assert.equal(r.status, 2, args.join(" "));
+    assert.equal(r.stdout, "", args.join(" "));
+  }
+  const json = baton(["doctor", "--json", "--home-dir", "x"]);
+  assert.equal(json.status, 2);
+  assert.deepEqual(json.json(), { error: { code: "usage", message: "--home-dir must be an absolute path" } });
+});

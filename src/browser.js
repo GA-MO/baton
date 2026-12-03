@@ -1,14 +1,17 @@
 // @ts-check
 // Lifecycle of the one shared agent Chrome. No daemon: the process table and the CDP endpoint are
-// asked every time, so there is nothing to go stale. The one helper process, redirect-opens.jxa, lives
-// exactly as long as the Chrome it watches.
+// asked every time, so there is nothing to go stale. The two helper processes, redirect-opens.jxa and the
+// overlay listener (overlay-listener.js), live exactly as long as the Chrome they serve.
 
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { connectCdp, getJson } from "./cdp.js";
 import { BatonError } from "./errors.js";
+import { startOverlayListener } from "./overlay.js";
+import { cookieCount, undecryptableCookies } from "./imported.js";
 import { recordRenderHang } from "./render-hang.js";
 import { acquireLaunchLock, ensureDirs, isAlive } from "./store.js";
 
@@ -48,6 +51,10 @@ function launchArgs(userData, port) {
     "--disable-backgrounding-occluded-windows",
     "--disable-renderer-backgrounding",
     "--disable-background-timer-throttling",
+    // Chrome 158 encrypts cookies with a second key (v11) in any user-data-dir but its own folder, and
+    // deletes at startup every cookie it cannot decrypt.
+    // Measured: with this flag the agent Chrome reads and writes v10 and drops cookies it wrote as v11.
+    "--disable-features=KeychainKeyProviderUserDataDirProtection",
   ];
 }
 
@@ -178,7 +185,8 @@ function refusal(st, port) {
 
 /**
  * Idempotent: returns the running endpoint, or launches Chrome windowless in the background, and
- * watches its activations. A Chrome that answers CDP but no longer renders a new page is restarted.
+ * watches its activations and puts the overlay in its task space pages. A Chrome that answers CDP but
+ * no longer renders a new page is restarted.
  * `meanwhile` runs while Chrome opens the check page, for work that needs only this process.
  * @param {Paths} p @param {number} port @param {() => void} [meanwhile] @returns {Promise<{ pid: number, port: number, wsUrl: string }>}
  */
@@ -187,6 +195,7 @@ export async function ensureRunning(p, port, meanwhile) {
   const check = await withCdp(st.wsUrl, (send) => renders(send, meanwhile));
   if (!check.ok) st = await restartStuck(p, port, st, check);
   redirectOpens(p, st.pid, st.port);
+  startOverlayListener(p, st.pid, st.port);
   return st;
 }
 
@@ -312,6 +321,12 @@ async function runningOrLaunched(p, port) {
     if (!fs.existsSync(CHROME_BINARY)) throw new BrowserUnavailableError(`Google Chrome not found at ${CHROME_APP}`);
     ensureDirs(p);
     seedProfile(p);
+    // A Cookies file that is not a database is Chrome's to replace; it must not stop the launch.
+    const dropped = await undecryptableCookies(path.join(p.userData, "Default", "Cookies")).catch(() => 0);
+    if (dropped)
+      console.error(
+        `baton: the agent Chrome deletes ${cookieCount(dropped)} as it starts, and the other cookies of their sites, because they use a key it does not read (Chrome 158 wrote them with its second key). Those sites sign the agent out: sign in again in the agent browser, or ask the user to run baton import`,
+      );
     try {
       execFileSync("/usr/bin/open", ["-g", "-n", "-a", CHROME_APP, "--args", ...launchArgs(p.userData, port)]);
       const deadline = Date.now() + 20_000;
@@ -511,7 +526,7 @@ export async function raiseAgentChrome(p, selectTab) {
   return selected;
 }
 
-const REDIRECT_OPENS = new URL("redirect-opens.jxa", import.meta.url).pathname;
+export const REDIRECT_OPENS = fileURLToPath(new URL("redirect-opens.jxa", import.meta.url));
 
 /**
  * Starts `redirect-opens.jxa` for this Chrome unless one already runs for it. Launch Services sends a

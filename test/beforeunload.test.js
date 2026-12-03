@@ -40,7 +40,7 @@ if (after) document.getElementById("name").addEventListener("input", () => { cle
 /** A scratch agent Chrome on E2E_PORT, the form page, and the CLI. */
 async function fixture() {
   const home = tempDir("baton-unload-");
-  const env = { ...process.env, BATON_HOME: home, BATON_PORT: String(E2E_PORT) };
+  const env = { ...process.env, BATON_HOME: home, BATON_PORT: String(E2E_PORT), BATON_NOTIFY: "off" };
   /** @type {string[]} */
   const loads = [];
   const server = http.createServer((req, res) => {
@@ -73,7 +73,7 @@ async function fixture() {
       exited: new Promise((resolve) => child.on("exit", resolve)),
     };
   };
-  /** `baton space <id> <action>`, as the app runs it. @param {number} id @param {string} action */
+  /** @param {number} id @param {string} action */
   const space = (id, action) =>
     new Promise((resolve) => execFile(process.execPath, [BIN, "space", String(id), action], { env, encoding: "utf8" }, (err, stdout, stderr) => resolve({ status: err ? Number(/** @type {any} */ (err).code) : 0, stdout, stderr })));
   return {
@@ -325,7 +325,7 @@ test("while requestHelp waits the page asks before it is left, in every document
   }
 });
 
-test("a page the user takes over from the app asks before it is left, iframes included, until the user gives it back", { skip: SKIP }, async () => {
+test("a page the user takes over with baton space asks before it is left, iframes included, until the user gives it back", { skip: SKIP }, async () => {
   const f = await fixture();
   try {
     const r = await f.run(`

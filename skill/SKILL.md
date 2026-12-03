@@ -56,6 +56,9 @@ EOF
 If heredoc input does not work in your sandbox, use `baton run -e '...'` with
 single quotes outside and double quotes inside. The default time limit is 120 s;
 pass `--timeout <ms>` for longer scripts.
+
+If stderr says "Baton <version> is available", tell the user when you finish.
+Do not run `baton update` yourself unless they ask.
 <!-- /cli -->
 
 The script runs in Node, not in the page. Put DOM code inside
@@ -229,9 +232,18 @@ Page API: `url() title() info() snapshot() innerText(selector) screenshot({ path
 `console.log(help("page"))` in a script prints every signature with what it
 resolves to.
 
-The Baton app shows the user a live timeline of your page calls, without the
-text you type. Element actions and `mouse.click` take a `label` option, as in
-`page.click("@e5", { label: "Send invoice" })`, which names the step there.
+`baton space <id> actions` shows the user a timeline of your page calls,
+without the text you type. Element actions and `mouse.click` take a `label`
+option, as in `page.click("@e5", { label: "Send invoice" })`, which names the
+step there. The page shows the user that label in a tag beside the element
+while you act on it, and if they take the space over, beside the element you
+will act on when they give it back. Keep a label short, a few words from the
+user's point of view ("Send invoice", "Open the Issues tab"); a long one is cut
+with "…". Without a label the tag says what you do to which element.
+
+Every page of a task space shows the user an edge light, an "Agent driving"
+bar with Take over and Stop, and the step tag. Your screenshots and snapshots
+never include them, and your clicks reach the page under them.
 
 ## Reading data
 
@@ -250,6 +262,72 @@ const rows = await page.evaluate(() =>
 );
 console.log(rows);
 ```
+
+## Setting up and fixing Baton
+
+<!-- cli -->
+When the user asks you to set up Baton, or `baton` fails in a way the
+message does not explain (command not found, exit code 3, a Claude Desktop
+that does not see Baton), run `baton doctor --json`. Each check has `id`,
+`status` (`pass`, `fail` or `off`) and `detail`; a failing one also has `fix`,
+`command` and `auto`.
+
+- `auto: true`: run `baton doctor --fix --json`. It repairs those, checks
+  again, and lists in `restart` what the user must quit and reopen. Tell
+  them.
+- `auto: false`: tell the user the `fix` and its `command` in plain words,
+  and run nothing on their behalf that changes their system: installing
+  Chrome, quitting the program on Baton's port and System Settings are theirs.
+- `off`: an optional part, such as Claude Desktop or the user's sign-ins.
+  Offer it; run its `command` only after the user agrees, and never
+  `baton import` (see below).
+
+Doctor links this skill into each coding agent it finds: Claude Code
+(`~/.claude`), Codex (`~/.codex`), and Grok Build (formerly Cursor) in
+`~/.cursor` and, for the Grok Build CLI, `~/.grok` (or `$GROK_HOME`).
+<!-- /cli -->
+<!-- mcp
+If Baton itself fails (exit code 3, or a run that cannot start), ask the user
+to run `baton doctor` in Terminal and to do what it says; `baton doctor --fix`
+repairs what Baton can.
+-->
+
+### Bringing in the user's sign-ins
+
+The agent browser starts with none of the user's sign-ins. When a task needs
+a site the user is signed in to in their own Chrome, or the user asks to set
+Baton up, offer to bring sign-ins in, and walk them through it:
+
+<!-- cli -->
+1. `baton profiles --json` lists their Chrome profiles
+   (`[{ dir, name, lastUsed }]`). If there is more than one, ask which one
+   they use for these sites; `lastUsed` is the likely one.
+2. `baton sites --from "<dir>" --json --limit 30` lists the sites they visit
+   most (`[{ domain, visits, lastVisit }]`). Show them as a short list and ask
+   which ones the agent may use. Suggest leaving out banking, health and
+   email unless the task needs them.
+3. Give the user the one command to run in their own Terminal, which needs
+   Full Disk Access (the command says so if it lacks it), with the domains
+   they chose:
+   `baton stop && baton import --only github.com,trello.com --from "<dir>"`.
+   Never run `baton import` yourself, even if the user asks: the user decides
+   what the agent browser may sign in as, and runs it.
+4. When they say it is done, `baton doctor --json` shows `sign-ins` as
+   `pass`. Carry on with the task.
+
+If `profiles` or `sites` says macOS does not let an app read Chrome's
+profiles, the app you run in lacks Full Disk Access. Tell the user the
+message, or ask them to run `baton sites` in their own Terminal and tell you
+the domains.
+<!-- /cli -->
+<!-- mcp
+You cannot list the user's Chrome sites from here. Ask the user which sites
+the agent may use, then give them the one command to run in their own
+Terminal: `baton stop && baton import --only github.com,trello.com`
+(`baton profiles` lists their Chrome profiles; add `--from "<dir>"` for one
+that is not "Default"). Never ask them to paste passwords or cookies into the
+chat.
+-->
 
 ## The user's history and bookmarks
 
@@ -423,13 +501,16 @@ password step of a sign-in), ask for help and wait in the same call:
 
 ```js
 const r = await task.requestHelp("Enter the code sent to your phone", { until: { url: /\/dashboard/ } });
-// r.resumed is "condition" (the page reached the URL) or "user" (the user pressed Return to agent)
+// r.resumed is "condition" (the page reached the URL) or "user" (the user ran baton space <id> release)
 ```
 <!-- /core -->
 
-The space is the user's while the call waits, and the Baton app shows the
-reason. The call returns when the user presses Return to agent, or when
-`until` is met on any page of the space. `{ url }` takes a RegExp or a string
+The space is the user's while the call waits, and `baton status` shows the
+reason. Baton shows a macOS notification with the site and your reason, but
+the user may have notifications off, so before that call also say in the chat
+what you need, and that the page is in the agent Chrome window, which
+`baton space <id> show` brings in front. The call returns when the user runs
+`baton space <id> release`, or when `until` is met on any page of the space. `{ url }` takes a RegExp or a string
 that the URL contains, and `{ selector }` waits for a visible element. Choose
 a condition that is false until the user is done, such as the page that comes
 after sign-in. Then carry on in the same script.
@@ -453,16 +534,16 @@ still the user's, so treat it like a take-over.
 For anything open-ended (signing in to several sites, a permission prompt, a
 choice only the user can make), call
 `await task.handOff({ message: "Sign in to Trello in the agent Chrome window" })`,
-end the call, and tell the user what to do. The user works in the space
-through Baton's window; the agent Chrome's windows stay behind their apps. Pass
-`{ raise: true }` only when the user must use Chrome's own window now; it is the
-one call that brings Chrome in front. After the user confirms in the chat, resume with
+end the call, and tell the user what to do. The user works in the space in the
+agent Chrome's window, which stays behind their apps: pass `{ raise: true }`
+when the user must use it now, or tell them to run `baton space <id> show`.
+They are the only ways that bring Chrome in front. After the user confirms in the chat, resume with
 `const task = await takeOverTaskSpace(7)`; `task.userPage()` is the tab they
 left selected (adopt it if it has no label). `claimTaskSpace(id)` is the same
 call; find ids with `listTaskSpaces()`.
 
-The user can also take a space from you at any time, in the Baton app or with
-`baton space <id> takeover`. Only the user can do that; there is no call for
+The user can also take a space from you at any time, with Take over on the
+page's bar or `baton space <id> takeover`. Only the user can do that; there is no call for
 it. Your next browser call then fails with exit code 5 and a message that
 starts "the user has taken control of task space 7. This is a hard stop".
 Stop at once. Do not retry, do not call `takeOverTaskSpace` on your own, and
@@ -470,7 +551,7 @@ do not open another space for the task. Tell the user you are waiting, and
 offer to continue or finish the task. Call `takeOverTaskSpace(7)` only after
 the user says to continue in the chat.
 
-If the user presses Stop, the space's pages close and your next call fails
+If the user presses Stop (on the bar or with `baton space <id> stop`), the space's pages close and your next call fails
 with exit code 5 and "the user stopped the task in task space 7". The space is
 gone for good and `takeOverTaskSpace` cannot bring it back. Report what you
 did and end the task.

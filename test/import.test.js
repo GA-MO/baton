@@ -4,8 +4,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
+import { execFile, spawn } from "node:child_process";
+import http from "node:http";
+import { withCdp } from "../src/browser.js";
 import { ImportError, filterDatabase, importProfile, parseDomains, urlAllowed } from "../src/import.js";
 import { BOOKMARKS, chromeDb, insert, lockLikeChrome, rows, scratch, writeHistory } from "./chrome-fixtures.js";
+import { baton } from "./cli-helper.js";
+import { tempDir } from "./tmp.js";
 
 /** @typedef {import("../src/import.js").SiteFilter} SiteFilter */
 const only = (/** @type {string} */ csv) => /** @type {SiteFilter} */ ({ kind: "only", domains: parseDomains(csv) });
@@ -63,11 +68,11 @@ test("import replaces the agent's Cookies with the filtered copy, and is idempot
   try {
     const db = new DatabaseSync(path.join(s.profile, "Cookies"));
     db.exec("CREATE TABLE meta (key TEXT, value TEXT); CREATE TABLE cookies (host_key TEXT, name TEXT, encrypted_value BLOB)");
-    for (const h of HOSTS) db.prepare("INSERT INTO cookies VALUES (?, 'sid', x'00')").run(h);
+    for (const h of HOSTS) db.prepare("INSERT INTO cookies VALUES (?, 'sid', CAST('v10' AS BLOB) || x'00')").run(h);
     db.close();
     for (let i = 0; i < 2; i++) {
       const r = await importProfile(s.p, { chromeDir: s.chromeDir, fromProfile: "Default", filter: only("trello.com") });
-      assert.deepEqual(r.items.find((it) => it.name === "cookies"), { name: "cookies", unit: "cookies", status: "imported", count: 4 });
+      assert.deepEqual(r.items.find((it) => it.name === "cookies"), { name: "cookies", unit: "cookies", status: "imported", count: 4, undecryptable: 0 });
       assert.deepEqual([...r.perDomain], [["trello.com", 4]]);
     }
     const out = new DatabaseSync(path.join(s.agent, "Cookies"), { readOnly: true });
@@ -112,11 +117,11 @@ test("import copies Cookies and History that the user's Chrome holds locked mid-
     const cookies = path.join(s.profile, "Cookies");
     const db = new DatabaseSync(cookies);
     db.exec("CREATE TABLE meta (key TEXT, value TEXT); CREATE TABLE cookies (host_key TEXT, name TEXT, encrypted_value BLOB)");
-    for (const h of HOSTS) db.prepare("INSERT INTO cookies VALUES (?, 'sid', x'00')").run(h);
+    for (const h of HOSTS) db.prepare("INSERT INTO cookies VALUES (?, 'sid', CAST('v10' AS BLOB) || x'00')").run(h);
     db.close();
     writeHistory(path.join(s.profile, "History"));
     const chrome = [
-      await lockLikeChrome(cookies, "INSERT INTO cookies VALUES ('trello.com', 'uncommitted', x'00')"),
+      await lockLikeChrome(cookies, "INSERT INTO cookies VALUES ('trello.com', 'uncommitted', CAST('v10' AS BLOB) || x'00')"),
       await lockLikeChrome(path.join(s.profile, "History"), "INSERT INTO urls (id, url, title, last_visit_time) VALUES (99, 'https://trello.com/uncommitted', '', 0)"),
     ];
     try {
@@ -227,6 +232,176 @@ test("IndexedDB copies exactly the allowed origins' directories and replaces the
 
     await importProfile(s.p, { chromeDir: s.chromeDir, fromProfile: "Default", filter: except("trello.com") });
     assert.deepEqual(fs.readdirSync(idb).sort(), ["https_eviltrello.com_0.indexeddb.leveldb", "https_google.com_0.indexeddb.leveldb", "https_trello.com.evil.net_0.indexeddb.leveldb"]);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("profiles, sites and import name the app to give Full Disk Access when macOS will not let them read Chrome's folder", () => {
+  const chromeDir = tempDir("baton-locked-chrome-");
+  fs.mkdirSync(path.join(chromeDir, "Default"));
+  fs.chmodSync(chromeDir, 0o000);
+  try {
+    const env = { __CFBundleIdentifier: "", TERM_PROGRAM: "Apple_Terminal" };
+    for (const args of [["profiles"], ["sites", "--from", "Default"], ["import", "--only", "github.com"]]) {
+      const r = baton([...args, "--chrome-dir", chromeDir], env);
+      assert.equal(r.status, 1, args[0]);
+      assert.equal(r.stderr, `baton: macOS does not let Terminal read Google Chrome's profiles in ${chromeDir}. Give Terminal Full Disk Access: run open "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles", turn on Terminal, then quit and reopen it\n`, args[0]);
+    }
+    const json = baton(["profiles", "--json", "--chrome-dir", chromeDir], { __CFBundleIdentifier: "", TERM_PROGRAM: "iTerm.app" });
+    assert.match(JSON.parse(json.stdout).error.message, /^macOS does not let iTerm read /);
+  } finally {
+    fs.chmodSync(chromeDir, 0o700);
+  }
+  const missing = baton(["profiles", "--chrome-dir", path.join(chromeDir, "nope")]);
+  assert.equal(missing.status, 2);
+  assert.match(missing.stderr, /no Chrome profiles in .*nope; open Google Chrome once, then try again/);
+});
+
+test("import leaves out the cookies the agent Chrome cannot decrypt and says how many, instead of a count Chrome later drops to 0", () => {
+  const s = scratch();
+  try {
+    const db = new DatabaseSync(path.join(s.profile, "Cookies"));
+    db.exec("CREATE TABLE meta (key TEXT, value TEXT); CREATE TABLE cookies (host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB)");
+    const add = db.prepare("INSERT INTO cookies VALUES (?, ?, ?, ?)");
+    const sealed = (/** @type {string} */ version) => Buffer.concat([Buffer.from(version), Buffer.alloc(48, 7)]);
+    add.run("trello.com", "own-folder", "", sealed("v10"));
+    add.run("trello.com", "plain", "visible", Buffer.alloc(0));
+    add.run("trello.com", "other-folder", "", sealed("v11"));
+    add.run(".trello.com", "other-folder-too", "", sealed("v11"));
+    add.run("trello.com", "app-bound", "", sealed("v20"));
+    add.run("trello.com", "truncated", "", Buffer.from("v1"));
+    add.run("google.com", "filtered-anyway", "", sealed("v11"));
+    db.close();
+
+    const json = baton(["import", "--only", "trello.com", "--chrome-dir", s.chromeDir, "--json"], { BATON_HOME: s.p.home });
+    assert.equal(json.status, 0, json.stderr);
+    assert.deepEqual(json.json(), { items: { cookies: 2, history: null, favicons: null, topSites: null, bookmarks: null, indexedDB: null }, undecryptable: { cookies: 4 } });
+    assert.deepEqual(rows(path.join(s.agent, "Cookies"), "SELECT name FROM cookies ORDER BY name"), ["own-folder", "plain"]);
+
+    const text = baton(["import", "--only", "trello.com", "--chrome-dir", s.chromeDir], { BATON_HOME: s.p.home });
+    assert.equal(text.status, 0, text.stderr);
+    assert.match(text.stdout, /^trello\.com\t2 cookies\n/);
+    assert.match(text.stdout, /\n {2}4 cookies left out: the agent Chrome cannot decrypt them\. .*sign in to those sites in the agent browser/);
+  } finally {
+    s.cleanup();
+  }
+});
+
+// Past home.test.js's, browser.test.js's and beforeunload.test.js's, because test files run at the same time.
+const CHROME_PORT = process.env.BATON_E2E_PORT && Number(process.env.BATON_E2E_PORT) + 3;
+
+test(
+  "a site signed in to in the user's Chrome is still signed in after the agent Chrome opens and quits",
+  { skip: CHROME_PORT ? false : "set BATON_E2E_PORT to a free port, and the next three free, to launch a real Chrome" },
+  async () => {
+    const root = tempDir("baton-signed-in-");
+    const server = http.createServer((req, res) => {
+      if (req.url === "/sign-in") return res.writeHead(200, { "set-cookie": "sid=signed-in; Max-Age=3600; Path=/", "content-type": "text/html" }).end("<title>signed in</title>");
+      res.writeHead(200, { "content-type": "text/html" }).end(`<title>${req.headers.cookie ?? "signed out"}</title>`);
+    });
+    await new Promise((r) => server.listen(0, "127.0.0.1", () => r(undefined)));
+    const site = `http://127.0.0.1:${/** @type {import("node:net").AddressInfo} */ (server.address()).port}`;
+    const env = { ...process.env, BATON_HOME: path.join(root, "home"), BATON_PORT: String(CHROME_PORT), BATON_NOTIFY: "off" };
+    const bin = new URL("../bin/baton.js", import.meta.url).pathname;
+    /** @param {string[]} args @returns {Promise<{ status: number, stdout: string, stderr: string }>} */
+    const cli = (...args) =>
+      new Promise((resolve) =>
+        execFile(process.execPath, [bin, ...args], { env, encoding: "utf8" }, (err, stdout, stderr) => resolve({ status: err ? Number(/** @type {any} */ (err).code) : 0, stdout, stderr })),
+      );
+    const agentCookies = path.join(root, "home", "user-data", "Default", "Cookies");
+    /** @type {import("node:child_process").ChildProcess | undefined} */
+    let users;
+    try {
+      // Chrome 158 encrypts with the Keychain's v10 key only in its own folder; this flag gives a scratch folder the same key.
+      users = spawn("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", [
+        `--user-data-dir=${path.join(root, "chrome")}`,
+        `--remote-debugging-port=${CHROME_PORT}`,
+        "--headless=new",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-features=KeychainKeyProviderUserDataDirProtection",
+        `${site}/sign-in`,
+      ], { stdio: "ignore" });
+      const quit = new Promise((r) => users?.once("exit", r));
+      let ws = "";
+      for (let i = 0; i < 100 && !ws; i++) {
+        ws = await fetch(`http://127.0.0.1:${CHROME_PORT}/json/version`).then((r) => r.json()).then((v) => v.webSocketDebuggerUrl, () => "");
+        if (!ws) await new Promise((r) => setTimeout(r, 100));
+      }
+      assert.ok(ws, "the user's Chrome opened its debugging port");
+      await withCdp(ws, async (send) => {
+        for (let i = 0; i < 100; i++) {
+          const { cookies } = await send("Storage.getCookies");
+          if (cookies.some((/** @type {{ name: string }} */ c) => c.name === "sid")) return;
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        assert.fail("the user's Chrome never got the sign-in cookie");
+      });
+      await withCdp(ws, (send) => send("Browser.close")).catch(() => {});
+      await quit;
+      assert.deepEqual(rows(path.join(root, "chrome", "Default", "Cookies"), "SELECT CAST(substr(encrypted_value, 1, 3) AS TEXT) FROM cookies"), ["v10"]);
+
+      const imported = await cli("import", "--all", "--chrome-dir", path.join(root, "chrome"), "--json");
+      assert.equal(imported.status, 0, imported.stderr);
+      assert.deepEqual(JSON.parse(imported.stdout).items.cookies, 1);
+      const agentDb = new DatabaseSync(agentCookies);
+      agentDb.prepare("INSERT INTO cookies (creation_utc, host_key, top_frame_site_key, name, value, encrypted_value, path, expires_utc, is_secure, is_httponly, last_access_utc, has_expires, is_persistent, priority, samesite, source_scheme, source_port, last_update_utc, source_type, has_cross_site_ancestor) SELECT creation_utc, 'example.org', top_frame_site_key, 'written-before-the-fix', value, CAST(CAST('v11' AS BLOB) || substr(encrypted_value, 4) AS BLOB), path, expires_utc, is_secure, is_httponly, last_access_utc, has_expires, is_persistent, priority, samesite, source_scheme, source_port, last_update_utc, source_type, has_cross_site_ancestor FROM cookies").run();
+      agentDb.close();
+
+      const run = await cli("run", "-e", `const t = await taskSpace("signed-in"); const p = t.page("p1"); await p.goto("${site}/"); console.log(await p.title()); await t.finish({ keep: [] });`);
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(run.stdout.trim(), "sid=signed-in", "the agent Chrome sent the imported cookie");
+      assert.match(run.stderr, /baton: the agent Chrome deletes 1 cookie as it starts, and the other cookies of their sites, because they use a key it does not read/);
+      assert.equal((await cli("stop")).status, 0);
+      assert.deepEqual(rows(agentCookies, "SELECT name FROM cookies"), ["sid"], "the imported cookie is still on disk after the agent Chrome quit, and the v11 one is gone");
+    } finally {
+      users?.kill();
+      await cli("stop");
+      await new Promise((r) => server.close(r));
+    }
+  },
+);
+
+test("doctor fails sign-ins while the agent profile holds cookies the agent Chrome would delete, and passes once they are gone", async () => {
+  const s = scratch();
+  try {
+    fs.mkdirSync(s.agent, { recursive: true });
+    const db = new DatabaseSync(path.join(s.agent, "Cookies"));
+    db.exec("CREATE TABLE cookies (host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB)");
+    const add = db.prepare("INSERT INTO cookies VALUES ('trello.com', ?, '', ?)");
+    add.run("v10", Buffer.concat([Buffer.from("v10"), Buffer.alloc(48)]));
+    add.run("v11", Buffer.concat([Buffer.from("v11"), Buffer.alloc(48)]));
+    add.run("v11-too", Buffer.concat([Buffer.from("v11"), Buffer.alloc(48)]));
+    db.close();
+    const where = ["--home-dir", s.root, "--apps-dir", s.root, "--chrome-dir", s.chromeDir, "--json"];
+    const signIns = () => baton(["doctor", ...where], { BATON_HOME: s.p.home }).json().checks.find((/** @type {{ id: string }} */ c) => c.id === "sign-ins");
+
+    const failing = signIns();
+    assert.equal(failing.status, "fail");
+    assert.match(failing.detail, /^2 cookies in the agent browser use a key the agent Chrome does not read, so it deletes them and the other cookies of their sites when it starts/);
+    assert.equal(failing.command, "baton stop && baton import --only github.com");
+
+    const fix = new DatabaseSync(path.join(s.agent, "Cookies"));
+    fix.exec("DELETE FROM cookies WHERE name LIKE 'v11%'");
+    fix.close();
+    assert.equal(signIns().status, "off");
+
+    const held = await lockLikeChrome(path.join(s.agent, "Cookies"), "INSERT INTO cookies VALUES ('trello.com', 'mid-write', '', x'00')");
+    try {
+      assert.match(held.probe(), /database is locked/);
+      assert.equal(signIns().status, "off", "a Cookies file Chrome is writing is not reported as unreadable");
+    } finally {
+      await held.release();
+    }
+
+    fs.writeFileSync(path.join(s.agent, "Cookies"), "not a database");
+    const broken = signIns();
+    assert.equal(broken.status, "fail");
+    assert.match(broken.detail, /^The agent browser's cookies cannot be read \(file is not a database in .*Cookies\), so the agent Chrome starts with none$/);
+
+    fs.writeFileSync(path.join(s.agent, "Cookies"), "");
+    assert.equal(signIns().status, "off", "an empty file is a profile with no cookies yet");
   } finally {
     s.cleanup();
   }

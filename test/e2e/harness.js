@@ -1,7 +1,4 @@
 // @ts-check
-// Shared by the live-view end-to-end scripts: a scratch home, the real CLI, fixture pages on
-// 127.0.0.1, a CDP side channel into the agent page, the frontmost-app sampler and CPU snapshots.
-// Every Chrome these scripts start runs on BATON_HOME's own profile and is stopped at the end.
 
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -25,7 +22,7 @@ export function scratchEnv() {
   fs.rmSync(home, { recursive: true, force: true });
   // redirect-opens.jxa then takes only a Chrome on this scratch profile for the user's, and starts no other.
   const BATON_USERS_CHROME_ARGS = [`--user-data-dir=${path.join(home, "users-chrome")}`, ...USERS_CHROME_FLAGS].join(" ");
-  return { home, port: Number(port), env: { ...process.env, BATON_HOME: home, BATON_PORT: port, BATON_USERS_CHROME_ARGS } };
+  return { home, port: Number(port), env: { ...process.env, BATON_HOME: home, BATON_PORT: port, BATON_USERS_CHROME_ARGS, BATON_NOTIFY: "off" } };
 }
 
 /** @param {Record<string, string | undefined>} env @param {string[]} args */
@@ -153,30 +150,4 @@ export function cpuPercent(a, b, seconds, pick) {
   let used = 0;
   for (const [pid, v] of b) if (pick(pid, v.command)) used += v.secs - (a.get(pid)?.secs ?? 0);
   return Math.round((used / seconds) * 1000) / 10;
-}
-
-/** Starts `baton space <id> live` and connects to it as Baton's window does. @param {Record<string, string | undefined>} env @param {number} id */
-export async function liveClient(env, id) {
-  const proc = spawn(process.execPath, [BATON, "space", String(id), "live", "--json"], { env, stdio: ["pipe", "pipe", "inherit"] });
-  const { port, token } = JSON.parse(await new Promise((r) => proc.stdout.once("data", (d) => r(String(d)))));
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/?token=${token}`);
-  /** @type {any[]} */
-  const msgs = [];
-  /** @type {{ at: number, meta: any, bytes: number }[]} */
-  const frames = [];
-  ws.on("message", (d, binary) => {
-    const buf = /** @type {Buffer} */ (d);
-    if (binary) frames.push({ at: Date.now(), meta: JSON.parse(buf.subarray(4, 4 + buf.readUInt32LE(0)).toString()), bytes: buf.length });
-    else msgs.push({ at: Date.now(), ...JSON.parse(String(buf)) });
-  });
-  await new Promise((r) => ws.once("open", r));
-  /** @param {(m: any) => boolean} pred @param {number} [ms] */
-  const waitFor = async (pred, ms = 4000) => {
-    for (const t0 = Date.now(); Date.now() - t0 < ms; await sleep(20)) {
-      const m = msgs.find(pred);
-      if (m) return m;
-    }
-    return null;
-  };
-  return { proc, port, token, ws, msgs, frames, waitFor, send: (/** @type {object} */ m) => ws.send(JSON.stringify(m)) };
 }

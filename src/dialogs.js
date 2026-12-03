@@ -1,17 +1,10 @@
 // @ts-check
-// Baton's replacement for Chrome's JS dialogs on agent pages, shared by the run (src/runtime.js) and the
-// live view (src/live.js). Each client that binds a page registers DIALOG_SHIM and intercepts
-// DIALOG_URL with Fetch. Chrome offers a paused request to the most recently attached session first,
-// and Fetch.continueRequest hands it to the next one (measured, Chrome 155), so the two clients split
-// the work by the control file: while the user holds the space, the live view answers and the run
-// passes; otherwise the run answers and the live view passes.
 
 /**
  * Where agent pages send alert(), confirm() and prompt(). Chrome's own dialog asks macOS to activate
  * Chrome (measured: once the agent Chrome had been in front, an alert in an agent window brought it
  * to the front, with or without a run connected), so on agent pages the three functions are replaced
- * by a synchronous request to this address, which blocks the page as a dialog does. The run answers
- * it through Fetch interception when the agent accepts or dismisses, and the live view when the user does.
+ * by a synchronous request to this address, which blocks the page as a dialog does.
  *
  * `attached` says whether a run is bound to the page: binding sets it, and the run's end clears it.
  * While attached, a request the page refuses to send (a Content-Security-Policy connect-src, a
@@ -57,8 +50,6 @@ export const DIALOG_SHIM = `(() => {
     return "native" in r ? r.native : r.accept ? String(r.text ?? defaultValue ?? "") : null;
   });
 })();`;
-/** Run by the live view when a run's end cleared `attached` while the live view still answers. */
-export const DIALOG_ATTACH = `void (window[${DIALOG_STATE}] && (window[${DIALOG_STATE}].attached = true))`;
 /** Run in each bound page as the run ends, so the page knows no run will answer its dialogs. */
 export const DIALOG_DETACH = `void (window[${DIALOG_STATE}] && (window[${DIALOG_STATE}].attached = false))`;
 

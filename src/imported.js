@@ -1,7 +1,8 @@
 // @ts-check
 // Query snapshots under BATON_HOME/imported, written by `baton import` and read by the history and
 // bookmarks globals in `baton run`. They hold only what passed the import's site filter, and they never
-// touch the agent Chrome's own files, which Chrome may hold locked while it runs.
+// touch the agent Chrome's own files, which Chrome may hold locked while it runs. undecryptableCookies is
+// the exception: it only reads the agent's Cookies, and its callers expect it to fail while Chrome writes.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -10,6 +11,33 @@ export const HISTORY_SNAPSHOT = "history.sqlite";
 export const BOOKMARKS_SNAPSHOT = "bookmarks.json";
 /** When and from which profile the last import ran, and its site filter. */
 export const IMPORT_RECORD = "import.json";
+
+/**
+ * A cookie row the agent Chrome cannot decrypt, which it deletes as it starts together with every other
+ * cookie of its site (measured on Chrome 158). It reads only v10, the key of the
+ * user's Chrome (see launchArgs in browser.js). An empty encrypted_value is a plain cookie, read from `value`.
+ */
+export const UNDECRYPTABLE_COOKIE = "length(encrypted_value) > 0 AND hex(substr(encrypted_value, 1, 3)) <> hex('v10')";
+
+/** @param {number} n */
+export const cookieCount = (n) => `${n} ${n === 1 ? "cookie" : "cookies"}`;
+
+/**
+ * How many cookies in the agent profile's `Cookies` the agent Chrome will delete; 0 when it has no cookies
+ * yet. Throws for a file that is not a database, which Chrome replaces with an empty one.
+ * @param {string} cookiesFile
+ */
+export async function undecryptableCookies(cookiesFile) {
+  if (!fs.existsSync(cookiesFile)) return 0;
+  const { DatabaseSync } = await loadSqlite();
+  const db = new DatabaseSync(cookiesFile, { readOnly: true });
+  try {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'cookies'").get()) return 0;
+    return Number(/** @type {any} */ (db.prepare(`SELECT count(*) AS n FROM cookies WHERE ${UNDECRYPTABLE_COOKIE}`).get()).n);
+  } finally {
+    db.close();
+  }
+}
 
 /** node:sqlite prints an ExperimentalWarning on load; keep it out of the human's Terminal and the agent's stderr. */
 export async function loadSqlite() {

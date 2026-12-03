@@ -1,6 +1,6 @@
 # Baton
 
-เป้าหมาย: ให้ coding agent (Claude Code, Codex, Cursor, Claude Desktop) ใช้ Google Chrome ตัวจริงแยกโปรไฟล์ของ agent ได้ โดยไม่แย่งโฟกัสจากผู้ใช้ ข้อมูลทั้งหมดอยู่ในเครื่อง ผู้ใช้ take over ได้ทุกเมื่อ และดูการทำงานผ่านหน้าต่างสดในแอป Baton (Tauri, Mac) การออกแบบอยู่ใน `docs/design/design.md` และ `docs/design/app-contract.md`
+เป้าหมาย: ให้ coding agent (Claude Code, Codex, Grok Build (formerly Cursor), Claude Desktop) ใช้ Google Chrome ตัวจริงแยกโปรไฟล์ของ agent ได้ โดยไม่แย่งโฟกัสจากผู้ใช้ ข้อมูลทั้งหมดอยู่ในเครื่อง ผู้ใช้ take over ได้ทุกเมื่อ และดูการทำงานผ่านหน้าต่างสดในแอป Baton (Tauri, Mac) การออกแบบอยู่ใน `docs/design/design.md` และ `docs/design/app-contract.md`
 
 ## Phases
 1. ชุดแก้บั๊ก ✓
@@ -12,7 +12,7 @@
 7. แก้จุดติดขัดของ Baton ที่เจอจากการเทียบผล แล้ววัดฝั่ง Baton ใหม่อีก 3 รอบ ✓ (วัดบน back office จำลอง)
 8. รองรับ Windows (ผู้ใช้ 2 คน รอได้)
 
-พักไว้ตามที่ผู้ใช้สั่ง: ติดตั้ง Claude Desktop / Cowork (`app/build/Baton.mcpb`, `Baton.plugin`) และกฎ allow ของ Codex
+พักไว้ตามที่ผู้ใช้สั่ง: ติดตั้ง Claude Desktop / Cowork (`Baton.mcpb`, `Baton.plugin`) และกฎ allow ของ Codex
 
 ## สถานะ (updated 2026-10-17)
 ทำแล้ว 2026-10-16 (ติดตั้งลง /Applications แล้ว ผู้ใช้เปิดดูเองและยืนยันว่าใช้ได้):

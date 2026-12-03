@@ -1,9 +1,9 @@
 // @ts-check
-// `baton space <id> watch --json`: one process that follows a space for the app's window, instead of a
-// new process per poll. It prints one JSON object per line:
+// `baton space <id> watch --json` prints one JSON object per line:
 //   { "type": "state", "space": <the space as status --json lists it> }   at start and on any change
 //   { "type": "actions", "actions": [<timeline lines>], "reset": bool }   new lines; reset replaces the list
-//   { "type": "preview", "preview": <space preview --json> }              at most every 2 s, on a change
+//   { "type": "preview", "preview": <space preview --json> }              at most every 2 s, on a change,
+//                                                                        with the in-page overlay as the window shows it
 //   { "type": "preview-error", "error": { code, message } }               when the preview fails, once per code
 //   { "type": "finished" }                                               then it exits 0
 // It ends when the space finishes or stdin closes. It only reads, as `actions` and `preview` do.
@@ -57,7 +57,7 @@ export async function watchSpace(p, port, id, width, io) {
 
   const followPreview = async () => {
     try {
-      const shot = await spacePreview(p, port, id, width);
+      const shot = await spacePreview(p, port, id, width, { withOverlay: true });
       const key = JSON.stringify([shot.targetId, shot.image, shot.cursor, shot.url, shot.title]);
       if (key !== lastPreview) io.emit({ type: "preview", preview: shot });
       lastPreview = key;

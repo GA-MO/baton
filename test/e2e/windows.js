@@ -1,20 +1,8 @@
 // @ts-check
-// The agent Chrome is a windowed Chrome whose windows open behind the user's apps: on screen, but never
-// the frontmost app unless Show window brings it in front. Through launch, newPage, popups and a second
-// task space; the live view streams its page (still and animating) and takes clicks, keys, IME
-// composition and the wheel; an agent's screenshots work, plain, full page, of an element and emulated;
-// redirect-opens.jxa watches the agent Chrome and lets Show window through; runs after Show window, when
-// macOS would let Chrome activate itself, never activate it. A second scratch Chrome
-// stands in for the user's own Chrome and for the app the user was in.
-// Prints one JSON line per check and exits 1 if any fails.
-//   BATON_HOME=<scratch dir> BATON_PORT=9566 [BATON_SCRATCH_APP=<a Baton.app built with its own bundle id>] node test/e2e/windows.js
-// With BATON_SCRATCH_APP, that build is Baton: ⌘H or closing its window must hand the front to the app
-// the user was in, not to the agent Chrome (needs Accessibility for the terminal).
-// It activates only apps it started: the agent Chrome, the stand-in and the scratch Baton.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { BATON, FIXTURES, USERS_CHROME_FLAGS, baton, fixtureServer, frontmost, liveClient, pageEval, quitChrome, scratchEnv, sleep, stopBrowser } from "./harness.js";
+import { BATON, FIXTURES, USERS_CHROME_FLAGS, baton, fixtureServer, frontmost, quitChrome, scratchEnv, sleep, stopBrowser } from "./harness.js";
 
 const { home, port, env } = scratchEnv();
 const SCRATCH = path.dirname(home);
@@ -69,12 +57,7 @@ function windows(pid) {
 }
 
 const user = front();
-// The script takes the front for Show window and the scratch Baton; a Chrome or the real Baton in front
-// would mean the user is looking at it.
-if (/google\.chrome|com\.sbpdigital\.baton$|loginwindow/i.test(user.bundle)) throw new Error(`${user.bundle} is the frontmost app; bring another app to the front and run again`);
-const SCRATCH_APP = process.env.BATON_SCRATCH_APP;
-const scratchId = SCRATCH_APP && execFileSync("/usr/bin/plutil", ["-extract", "CFBundleIdentifier", "raw", path.join(SCRATCH_APP, "Contents/Info.plist")], { encoding: "utf8" }).trim();
-if (scratchId === "com.sbpdigital.baton" || SCRATCH_APP?.startsWith("/Applications/")) throw new Error("BATON_SCRATCH_APP must be a scratch build with its own bundle id, never the installed Baton");
+if (/google\.chrome|loginwindow/i.test(user.bundle)) throw new Error(`${user.bundle} is the frontmost app; bring another app to the front and run again`);
 const others = new Set(mainChromes().map((c) => c.pid));
 
 /** Activations of every Chrome and every app that takes the front, with the user's input recency. */
@@ -107,11 +90,7 @@ const usersWindows = windows(usersChrome.pid);
 
 const server = await fixtureServer();
 const sampler = frontmost(SCRATCH);
-/** @type {import("node:child_process").ChildProcess | undefined} */
-let batonApp;
-// A check that throws must not leave a Chrome, the fixture server or the scratch Baton running.
 process.on("exit", () => {
-  batonApp?.kill();
   spawnSync(process.execPath, [BATON, "stop"], { env });
   quitChrome(otherPort, usersChrome.pid);
   server.kill();
@@ -125,67 +104,6 @@ check("the user's stand-in Chrome is another process", chrome !== usersChrome.pi
 const agentWindows = windows(chrome);
 await sleep(1500);
 check("after launch and the first page, its window is on screen and the agent Chrome is not in front", agentWindows.now() > 0 && front().pid !== chrome, { windows: agentWindows.now() });
-
-// The live view on the first page while it is still the newest window, and on a still page: the case
-// the full-bleed window meets first. Frames, the sharp frame, and every kind of input.
-const evalPage = (/** @type {string} */ e) => pageEval(port, e);
-const live = await liveClient(env, 1);
-live.send({ type: "view", width: 1000, height: 700, dpr: 2 });
-live.send({ type: "stream", on: true });
-await sleep(1500);
-const jpeg = live.frames.find((f) => f.meta.format === "jpeg");
-const png = live.frames.find((f) => f.meta.sharp);
-check("a still page streams a JPEG frame, then a sharp PNG", Boolean(jpeg && png && png.at >= jpeg.at), { frames: live.frames.map((f) => f.meta.format) });
-baton(env, "space", "1", "takeover");
-await live.waitFor((m) => m.type === "state" && m.control === "user", 3000);
-const box = (/** @type {string} */ sel) => evalPage(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-const click = async (/** @type {string} */ sel) => {
-  const at = await box(sel);
-  live.send({ type: "mouse", event: "mouseMoved", ...at, button: "none", buttons: 0 });
-  live.send({ type: "mouse", event: "mousePressed", ...at, button: "left", buttons: 1, clickCount: 1 });
-  live.send({ type: "mouse", event: "mouseReleased", ...at, button: "left", buttons: 0, clickCount: 1 });
-};
-await click("#hit");
-await sleep(500);
-const got = /** @type {string[]} */ (await evalPage("window.__events.map((e) => e.text)"));
-check("a click reaches the page", got.some((t) => t.startsWith("mousedown 0")), { events: got.slice(-2) });
-await click("#user");
-await sleep(100);
-live.send({ type: "key", event: "rawKeyDown", key: "a", code: "KeyA", keyCode: 65, modifiers: 4, commands: ["selectAll"] });
-live.send({ type: "key", event: "keyUp", key: "a", code: "KeyA", keyCode: 65, modifiers: 4 });
-for (const ch of "xyz") {
-  const code = `Key${ch.toUpperCase()}`;
-  live.send({ type: "key", event: "keyDown", key: ch, code, keyCode: ch.toUpperCase().charCodeAt(0), text: ch });
-  live.send({ type: "key", event: "keyUp", key: ch, code, keyCode: ch.toUpperCase().charCodeAt(0) });
-}
-live.send({ type: "key", event: "rawKeyDown", key: "Backspace", code: "Backspace", keyCode: 8, commands: ["deleteBackward"] });
-live.send({ type: "key", event: "keyUp", key: "Backspace", code: "Backspace", keyCode: 8 });
-await sleep(400);
-const typed = await evalPage("document.querySelector('#user').value");
-check("keys reach the page, with ⌘A and Backspace as editing commands", typed === "xy", { value: typed });
-await click("#thai");
-await sleep(100);
-live.send({ type: "compose", text: "ภา", selectionStart: 2, selectionEnd: 2 });
-live.send({ type: "compose", text: "ภาษา", selectionStart: 4, selectionEnd: 4 });
-live.send({ type: "text", text: "ภาษา" });
-await sleep(400);
-const composed = /** @type {string[]} */ (await evalPage("window.__events.map((e) => e.text)")).filter((t) => t.startsWith("compose thai"));
-check("IME composition reaches the page", (await evalPage("document.querySelector('#thai').value")) === "ภาษา" && composed.includes("compose thai ภา"), { composed });
-const wheelAt = await box("#hit");
-live.send({ type: "mouse", event: "mouseMoved", ...wheelAt, button: "none", buttons: 0 });
-live.send({ type: "mouse", event: "mouseWheel", ...wheelAt, deltaX: 0, deltaY: 120 });
-await sleep(400);
-check("the wheel reaches the page", (await evalPage("window.__wheel ?? 0")) > 0);
-await evalPage(`(() => { const d = document.createElement("div"); d.style.cssText = "position:fixed;left:0;top:0;width:80px;height:80px"; document.body.append(d); const tick = (t) => { d.style.background = "hsl(" + (t / 3 % 360) + " 80% 50%)"; requestAnimationFrame(tick); }; requestAnimationFrame(tick); })()`);
-await sleep(500);
-const n0 = live.frames.length;
-await sleep(2000);
-const fps = (live.frames.length - n0) / 2;
-check("an animating page streams", fps >= 20, { fps });
-live.ws.close();
-live.proc.stdin?.end();
-await new Promise((r) => live.proc.once("exit", r));
-baton(env, "space", "1", "release");
 
 // Screenshots are how an agent, and Claude Desktop, sees a page. Each kind gets 15 s: under emulation a
 // capture that never came used to hang the run until its own limit.
@@ -264,73 +182,6 @@ await p.click("#hit");${finish ? " await t.finish();" : ""}`,
 }
 const runActivations = events.filter((e) => e.ms >= runsFrom && e.event === "activate" && e.pid === chrome);
 check("after Show window, ordinary runs never activate the agent Chrome", runActivations.length === 0, { runs: 4, runActivations });
-
-if (SCRATCH_APP) {
-  fs.mkdirSync(path.join(home, "imported"), { recursive: true });
-  fs.writeFileSync(path.join(home, "imported", "import.json"), "{}");
-  const appdo = tool("appdo");
-  // The agent's window opens while the user watches Baton (the incident), or the agent Chrome was in
-  // front just before Baton (after Show window).
-  /**
-   * One press on a fresh scratch Baton. It happens only while the app the user was last in is one this
-   * script started, so the scratch Baton can only hand the front to the stand-in; otherwise the attempt
-   * is dropped and made again. @param {"cmdh" | "close"} how @param {"agent working" | "after Show window"} before
-   */
-  async function press(how, before) {
-    const caseStart = Date.now();
-    batonApp = spawn(path.join(SCRATCH_APP, "Contents/MacOS/baton"), [], { env: { ...env, BATON_NODE: process.execPath, BATON_CLI: BATON, BATON_DEV_OPEN_WINDOW: "" }, stdio: "ignore" });
-    const batonPid = /** @type {number} */ (batonApp.pid);
-    ours.add(batonPid);
-    try {
-      await sleep(3000);
-      await bringToFront(usersChrome.pid);
-      if (before === "after Show window") {
-        const again = await show();
-        if (!again.ok) return { interfered: "Show window" };
-        shownSpans.push([again.from, Date.now()]);
-      }
-      const inBaton = await bringToFront(batonPid);
-      if (before === "agent working") runScript(env, `const t = await taskSpace(1); const p = await t.newPage(); await p.goto("${FIXTURES}/page2.html");`);
-      await sleep(500);
-      const userWasIn = events.filter((e) => (e.event === "activate" || e.event === "front") && e.pid !== batonPid && e.pid !== chrome).at(-1)?.pid;
-      if (!inBaton || front().pid !== batonPid || !ours.has(userWasIn)) return { interfered: "the user switched apps" };
-      const pressed = Date.now();
-      execFileSync(appdo, [String(batonPid), how]);
-      /** @type {number[]} */
-      const after = [];
-      for (let i = 0; i < 20; i++) {
-        await sleep(100);
-        after.push(front().pid);
-      }
-      const agentActivations = events.filter((e) => e.ms >= pressed && e.event === "activate" && e.pid === chrome).length;
-      return {
-        ok: !after.includes(chrome) && agentActivations === 0 && after.find((p) => p !== batonPid) === userWasIn,
-        agentSamples: after.filter((p) => p === chrome).length,
-        of: after.length,
-        agentActivations,
-        fronts: [...new Set(after)],
-        order: events.filter((e) => e.ms >= caseStart && e.event !== "deactivate").map((e) => `${e.ms - pressed} ${e.event} ${e.pid === chrome ? "agent" : e.pid === usersChrome.pid ? "stand-in" : e.pid === batonPid ? "baton" : e.pid}`),
-      };
-    } finally {
-      batonApp.kill();
-      await new Promise((r) => batonApp?.once("exit", r));
-      batonApp = undefined;
-      await bringToFront(usersChrome.pid);
-    }
-  }
-  // The agent's window opens while the user watches Baton (the incident), or the agent Chrome was in
-  // front just before Baton (after Show window).
-  for (const [how, before] of /** @type {const} */ ([["cmdh", "agent working"], ["close", "agent working"], ["cmdh", "after Show window"], ["close", "after Show window"]])) {
-    /** @type {any} */
-    let result = { interfered: "not run" };
-    const dropped = [];
-    for (let attempt = 0; attempt < 4 && result.interfered; attempt++) {
-      result = await press(how, before);
-      if (result.interfered) dropped.push(result.interfered);
-    }
-    check(`${how === "cmdh" ? "⌘H on Baton" : "closing Baton's window"} (${before}) hands the front to the app the user was in, not the agent Chrome`, result.ok === true, { ...result, dropped });
-  }
-}
 
 fs.writeFileSync(path.join(home, "events.json"), JSON.stringify({ chrome, standIn: usersChrome.pid, others: [...others], ours: [...ours], events }));
 const samples = sampler.stop();

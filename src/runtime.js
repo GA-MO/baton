@@ -12,11 +12,15 @@ import { DIALOG_DETACH, DIALOG_SHIM, DIALOG_URL, UNLOAD_RESTORE, UNLOAD_SHIM, di
 import { BatonError } from "./errors.js";
 import { deltaView } from "./delta.js";
 import { emptySnapshotNote, framePrefix, framesOf, isEmptySnapshot, keepResolved, labelRefs, nextRefTable, parseSnapshot, selectForAgent, translateRef } from "./refs.js";
-import { appendAction, keyName, loggedReceipt, safeUrl } from "./actions.js";
-import { ConsoleLog, NO_EMULATION, NetworkLog, consoleLine, describeEmulation, emulationCommands, isEmulating, isFailure, networkLine, nextEmulation, publicEmulation, readBoxes, readLayout, readVitals, requestText } from "./inspect.js";
+import { MAX_ACTIONS, appendAction, keyName, loggedReceipt, readActions, safeUrl } from "./actions.js";
+import { helpNotification, postNotification } from "./notify.js";
+import { ConsoleLog, NO_EMULATION, NetworkLog, consoleLine, describeEmulation, emulationCommands, isFailure, networkLine, nextEmulation, publicEmulation, readBoxes, readLayout, readVitals, requestText } from "./inspect.js";
 import { SelectorSyntaxError, parseSelector, soleRef } from "./selectors.js";
+import { doingText, doingVerb, readableTarget, stepText, stepVerb } from "./step-words.js";
 import { Inflight, domQuietInPage, settle } from "./settle.js";
 import { actionTimeout, isBlocked, notActionable, readCandidates } from "./actionable.js";
+import { readOverlaySettings } from "./overlay.js";
+import { OVERLAY_ATTR, OVERLAY_STEP_EVENT, OVERLAY_TAG, markStep, setOverlayAttr } from "./overlay-page.js";
 import { detectAgent } from "./setup.js";
 import { IDLE_FINISH_MINUTES, SpaceBusyError, acquireLease, clearUserControl, createSpace, finishSpace, hasBaseline, leaseHolder, listSpaces, loadSpace, readBaseline, readControl, reconcile, removeBaseline, saveSpace, writeBaseline, writeControl } from "./store.js";
 
@@ -53,7 +57,9 @@ import { IDLE_FINISH_MINUTES, SpaceBusyError, acquireLease, clearUserControl, cr
  * option, typed text, chosen files); navigation, hover, focus and fill are safe to repeat. `point`
  * gives a pointer action's viewport point once `ready` has scrolled the element into view. `reacts`,
  * read after `ready`, says for this one action whether the receipt waits for the page to settle.
- * @typedef {{ name: string, effect: boolean, log: Logged, ready?: () => Promise<unknown>, send: () => Promise<unknown>, point?: () => Promise<Point | null>, reacts?: () => Promise<boolean> }} Action
+ * `raw` marks mouse input at a point, which has no `ready`: the overlay's acting switch it turns on is
+ * cleared only once the action is sent.
+ * @typedef {{ name: string, effect: boolean, log: Logged, send: () => Promise<unknown>, point?: () => Promise<Point | null>, reacts?: () => Promise<boolean>, mark?: () => Promise<void> } & ({ raw?: undefined, ready?: () => Promise<unknown> } | { raw: true, ready?: undefined })} Action
  * A LocatorAction's `ready`, and `send` when the action has no `ready` and no `effect`, wait for the
  * element and send nothing until they can act; baton gives them the time they may wait. `blockers`
  * are the states Playwright waits out for this action that Baton reports after 1 s instead.
@@ -92,6 +98,7 @@ const EMPTY_SNAPSHOT_WAIT = 2_000;
  */
 /** How long the page may take to answer a receipt's read before baton gives up on it. */
 const VIEW_TIMEOUT = 1_000;
+const NEXT_MARK_TIMEOUT = 1_500;
 /** How long the end of a run waits for the snapshot that keeps what it learned about refs. */
 const KEEP_TIMEOUT = 2_000;
 const HELP_TIMEOUT = 600_000;
@@ -110,10 +117,11 @@ export class Run {
   /**
    * `files` confines the files a script names (screenshots, saved downloads, uploads) to one directory,
    * for scripts that come from `baton mcp`; without it every such path must be absolute.
-   * @param {Paths} paths @param {PwBrowser} browser @param {CDPSession} session @param {{ files?: string }} [options]
+   * @param {Paths} paths @param {PwBrowser} browser @param {CDPSession} session @param {{ files?: string, notify?: (n: import("./notify.js").Notification) => void }} [options]
    */
   constructor(paths, browser, session, options = {}) {
     this.paths = paths;
+    this.notify = options.notify ?? postNotification;
     this.files = options.files ? path.resolve(options.files) : null;
     this.browser = browser;
     this.context = browser.contexts()[0];
@@ -132,6 +140,7 @@ export class Run {
     /** @type {BatonError | undefined} */
     this.hardStop = undefined;
     this.browserClosed = false;
+    this.showCursor = readOverlaySettings(paths).cursor;
     /** Set when the script failed or ran out of time: an action of it may still be on its way. */
     this.incomplete = false;
     /** @type {Promise<void>} */
@@ -264,8 +273,9 @@ export class Run {
 
   /** Holds a live space for this run. @param {SpaceRecord} record @param {Lock} lease @param {ReadonlySet<string>} live */
   #adopt(record, lease, live) {
-    // A reason left by a run that ended while waiting for help is stale, because this run asked for nothing.
-    const { helpReason: _stale, ...rest } = record;
+    // A reason left by a run that ended while waiting for help is stale, because this run asked for nothing,
+    // and so is the step a run was about to take before a take-over.
+    const { helpReason: _stale, nextStep: _taken, kept: _kept, ...rest } = record;
     const space = new TaskSpace(this, reconcile(rest, live), lease);
     this.spaces.set(record.id, space);
     return space;
@@ -416,6 +426,8 @@ export class TaskSpace {
   /** @type {Lock | undefined} */
   #lease;
   #finished = false;
+  /** @type {number | undefined} */
+  #timelineLength;
   /** @type {Page | UnmanagedTab | undefined} */
   #userPage;
   /** @type {Map<string, Page>} */
@@ -599,7 +611,7 @@ export class TaskSpace {
 
   /**
    * Asks the user to do one step the agent must not (a one-time code, a captcha, a password) and
-   * waits. Meanwhile the space is the user's, exactly as after a take-over, and the app shows `reason`.
+   * waits. Meanwhile the space is the user's, exactly as after a take-over, and `baton status` shows `reason`.
    * Resumes with `{ resumed: "user" }` when the user gives the space back, or `{ resumed: "condition" }`
    * when `until` is met on any of the space's pages: `{ url }` (a string the URL contains, or a RegExp)
    * or `{ selector }` (a visible element). Stop ends the wait with the stopped hard stop; after
@@ -617,6 +629,9 @@ export class TaskSpace {
     this.#setHelp(reason);
     writeControl(this.#run.paths, this.spaceId, "user");
     await this.#handPagesTo("user");
+    const first = this.#record.pages[0];
+    const url = first ? await this.#pageFor(first)._url().catch(() => undefined) : undefined;
+    this.#run.notify(helpNotification({ reason, url, agent: this.#record.agent ?? "Agent", spaceId: this.spaceId }));
     for (;;) {
       await sleep(HELP_POLL);
       let control = readControl(this.#run.paths, this.spaceId);
@@ -648,6 +663,17 @@ export class TaskSpace {
   /** @param {"user" | "agent"} holder */
   async #handPagesTo(holder) {
     await Promise.all([...this.#pages.values()].map((page) => page._handTo(holder)));
+  }
+
+  /** @param {unknown} e the error the step failed with @param {string} text */
+  _noteBlocked(e, text) {
+    if (!(e instanceof BatonError) || e.code !== "user-control" || this.#finished) return;
+    this.#record = { ...this.#record, nextStep: { text, at: new Date().toISOString() } };
+    try {
+      this._save();
+    } catch {
+      // Only for display: the hard stop is what the agent must see.
+    }
   }
 
   /** @param {string | undefined} reason */
@@ -699,7 +725,7 @@ export class TaskSpace {
     const kept = this.#record.pages.filter((p) => keep.has(p.label));
     if (kept.length === 0) finishSpace(this.#run.paths, this.spaceId);
     else {
-      this.#record = { ...this.#record, pages: kept };
+      this.#record = { ...this.#record, pages: kept, kept: true };
       this._save();
       writeControl(this.#run.paths, this.spaceId, "user");
     }
@@ -769,11 +795,21 @@ export class TaskSpace {
     else for (const name of names) this.#inUse.get(label)?.delete(name);
   }
 
+  _stepNumber() {
+    try {
+      this.#timelineLength ??= readActions(this.#run.paths, this.spaceId).length;
+    } catch {
+      return null;
+    }
+    return this.#timelineLength < MAX_ACTIONS ? this.#timelineLength + 1 : null;
+  }
+
   /** @param {ActionLine} line */
   _log(line) {
     if (this.#finished) return;
     try {
       appendAction(this.#run.paths, this.spaceId, line);
+      if (this.#timelineLength !== undefined) this.#timelineLength = Math.min(this.#timelineLength + 1, MAX_ACTIONS);
     } catch {
       // The timeline is for display; failing to write it must not fail the agent's action.
     }
@@ -861,6 +897,7 @@ export class Page {
       b.cdp.on("Page.frameNavigated", (/** @type {{ frame: { parentId?: string } }} */ e) => {
         if (!e.frame.parentId) this.#userLeave = undefined;
       });
+      b.pw.evaluate(setOverlayAttr, [OVERLAY_ATTR.run, "1"]).catch(() => {});
       const quiet = this.openedBy !== "adopted" && this.#space.ownership === "agent";
       if (quiet) await this.#addUnloadShim(b);
       await Promise.all([
@@ -886,9 +923,6 @@ export class Page {
    * @param {CDPSession} cdp @param {{ requestId: string, request: { url: string, postData?: string } }} e
    */
   #shimDialog(cdp, e) {
-    // The user holds the space: the live view, if one is attached after this run, answers in Baton's
-    // window. Without one the request fails and the page falls back to Chrome's own dialog, which is
-    // right too, since the user is then working in the agent's window itself.
     if (readControl(this.#run.paths, this.spaceId) === "user") {
       cdp.send("Fetch.continueRequest", { requestId: e.requestId }).catch(() => {});
       return;
@@ -906,18 +940,13 @@ export class Page {
     );
   }
 
-  /**
-   * Emulation is cleared here, before the run lets go of the space, so the live view, which waits for
-   * the lease to drop, sizes the window against the page's real viewport. Chrome would also clear it
-   * when this run's connection closes, a moment later.
-   */
   async _detach() {
     await this._dismissLeftover();
     const bound = await this.#bound?.catch(() => undefined);
     if (!bound) return;
     await this._keepRefs();
-    if (isEmulating(this.#emulation)) await withTimeout(this.#applyEmulation(bound.cdp, NO_EMULATION), VIEW_TIMEOUT, "emulation reset").catch(() => {});
     await withTimeout(bound.cdp.send("Runtime.evaluate", { expression: DIALOG_DETACH }), VIEW_TIMEOUT, "answer from the page").catch(() => {});
+    await this._setOverlayAttr(OVERLAY_ATTR.run, null);
   }
 
   /** Leaving the page asks "Leave site?" while the user holds it, and never while the agent does. @param {"user" | "agent"} holder */
@@ -1118,6 +1147,12 @@ export class Page {
     }
   }
 
+  /** What the overlay calls the element a selector names. @param {string} selector */
+  #readable(selector) {
+    const refs = this.#space._refs(this.label)?.refs;
+    return readableTarget(selector, (ref) => refs?.[ref]);
+  }
+
   /**
    * A selector for the timeline; a ref also gets its element's role and name from the ref table.
    * @param {string} selector
@@ -1150,10 +1185,16 @@ export class Page {
   async #receipt(action, react, line) {
     this.#popups = [];
     if (this.#dialog) throw new Error(`page ${this.label} has an open ${this.#dialog.info.type} dialog ("${this.#dialog.info.message}"); call acceptDialog() or dismissDialog() first`);
-    const before = await this.#view().catch(() => undefined);
+    // Raw mouse input at a point under the overlay's bar would press its buttons, so the bar lets it
+    // through; the reads before and after carry the switch, so it costs no call of its own. A locator
+    // action needs none: the buttons take only a person's pointer (overlay-page.js).
+    const before = await this.#view(action.raw ? "set" : undefined).catch(() => undefined);
+    let through = action.raw === true && before !== undefined;
     await action.ready?.();
-    const [cursor, reacts] = await Promise.all([action.point?.().catch(() => null), action.reacts ? action.reacts().catch(() => react) : react]);
+    const marked = action.mark?.();
+    const [cursor, reacts] = await Promise.all([action.point?.().catch(() => null), action.reacts ? action.reacts().catch(() => react) : react, action.ready && marked]);
     line.cursor = cursor ?? null;
+    if (cursor && this.#run.showCursor) void this._setOverlayAttr(OVERLAY_ATTR.point, `${cursor.x} ${cursor.y} ${Date.now()}`);
     /** @type {() => void} */
     let opened = () => {};
     const dialogOpened = new Promise((res) => (opened = () => res(undefined)));
@@ -1175,7 +1216,8 @@ export class Page {
       const dialog = /** @type {{ info: DialogInfo } | undefined} */ (this.#dialog);
       if (dialog) receipt.dialog = dialog.info;
       else if (before) {
-        const after = await this.#view().catch((e) => (action.effect ? Promise.reject(e) : undefined));
+        const after = await this.#view(through ? "clear" : undefined).catch((e) => (action.effect ? Promise.reject(e) : undefined));
+        if (after) through = false;
         Object.assign(receipt, pageChanges(before, after));
       }
       return receipt;
@@ -1185,7 +1227,21 @@ export class Page {
       throw action.effect ? effectUnknown(action.name, this.label, e) : e;
     } finally {
       this.#dialogWaiters = this.#dialogWaiters.filter((w) => w !== opened);
+      // A page showing a dialog answers nothing until it closes: the clear is sent and lands then.
+      if (through && this.#dialog) void this._setOverlayAttr(OVERLAY_ATTR.acting, null);
+      else if (through) await this._setOverlayAttr(OVERLAY_ATTR.acting, null);
     }
+  }
+
+  /**
+   * The overlay only shows the user what happens, so a page without one, or one that does not answer in
+   * time, is left alone.
+   * @param {string} name @param {string | null} value @returns {Promise<void>}
+   */
+  async _setOverlayAttr(name, value) {
+    const bound = await this.#bound?.catch(() => undefined);
+    if (!bound || bound.pw.isClosed()) return;
+    await withTimeout(bound.pw.evaluate(setOverlayAttr, [name, value]), VIEW_TIMEOUT, "overlay").catch(() => {});
   }
 
   /**
@@ -1213,14 +1269,14 @@ export class Page {
    * URL, title and visible dialogs (role dialog or alertdialog, or an open <dialog>). A navigation
    * replaces the document mid-read, so the new document is asked instead. Rejects when the page does
    * not answer within VIEW_TIMEOUT or has closed.
-   * @returns {Promise<PageView>}
+   * @param {"set" | "clear"} [acting] the overlay's acting switch, changed in the same call @returns {Promise<PageView>}
    */
-  async #view() {
+  async #view(acting) {
     const { pw } = await this.#bind();
     const deadline = Date.now() + VIEW_TIMEOUT;
     for (;;) {
       try {
-        return await withTimeout(pw.evaluate(readView), Math.max(deadline - Date.now(), 0), "answer from the page");
+        return await withTimeout(pw.evaluate(readView, acting && { tag: OVERLAY_TAG, attr: OVERLAY_ATTR.acting, set: acting === "set" }), Math.max(deadline - Date.now(), 0), "answer from the page");
       } catch (e) {
         if (!/Execution context was destroyed/.test(String(/** @type {any} */ (e)?.message)) || Date.now() >= deadline) throw e;
       }
@@ -1242,8 +1298,12 @@ export class Page {
    * @param {string | RegExp} url
    */
   async _urlMatches(url) {
-    const now = (await this.#bind()).pw.url();
+    const now = await this._url();
     return typeof url === "string" ? now.includes(url) : url.test(now);
+  }
+
+  async _url() {
+    return (await this.#bind()).pw.url();
   }
 
   /** Like _urlMatches: a visible element matches `selector`. @param {string} selector */
@@ -1254,7 +1314,7 @@ export class Page {
 
   /**
    * `candidates` is every element any step could mean, hidden or not and before nth=, for #explain.
-   * @param {PwPage} pw @param {string} selector @param {{ hidden?: boolean, candidates?: boolean }} [options] @returns {Promise<PwLocator>}
+   * @param {PwPage} pw @param {string} selector @param {{ hidden?: boolean, candidates?: boolean, peek?: boolean }} [options] @returns {Promise<PwLocator>}
    */
   async #locator(pw, selector, options = {}) {
     const shown = (/** @type {PwLocator} */ l) => (options.hidden || options.candidates ? l : l.filter({ visible: true }));
@@ -1263,7 +1323,7 @@ export class Page {
     for (const step of parseSelector(selector)) {
       switch (step.kind) {
         case "ref":
-          at = pw.locator(`aria-ref=${await this.#resolveRef(pw, step.ref)}`);
+          at = pw.locator(`aria-ref=${await this.#resolveRef(pw, step.ref, options.peek)}`);
           break;
         case "role":
           at = shown(at.getByRole(/** @type {any} */ (step.role), step.name === undefined ? {} : { name: step.name, exact: step.exact }));
@@ -1328,8 +1388,8 @@ export class Page {
     return attempt(Math.max(total - (Date.now() - started), 1)).catch(rewrite);
   }
 
-  /** Playwright's ref, in this process, for a name from a snapshot. @param {PwPage} pw @param {string} ref @returns {Promise<string>} */
-  async #resolveRef(pw, ref) {
+  /** Playwright's ref, in this process, for a name from a snapshot. @param {PwPage} pw @param {string} ref @param {boolean} [peek] @returns {Promise<string>} */
+  async #resolveRef(pw, ref, peek = false) {
     const table = this.#space._refs(this.label);
     if (!table) throw new StaleRefError(`page ${this.label} has no snapshot yet; take one with page.snapshot() before using @${ref}`);
     // This process's own table names its elements; another process's is matched against a new snapshot.
@@ -1350,6 +1410,7 @@ export class Page {
     const known = r && r.loaderId === state.loaderId && sameFrameDoc(r, frames) ? r.pw : undefined;
     const tr = translateRef(table, ref, { ...state, fresh, known, frames });
     if (tr.kind === "stale") throw new StaleRefError(tr.message);
+    if (peek) return tr.pw;
     const p = framePrefix(tr.pw);
     this.#resolved.set(ref, { pw: tr.pw, loaderId: state.loaderId, doc: p ? frames[p] : undefined });
     this.#space._using(this.label, ref);
@@ -1373,6 +1434,41 @@ export class Page {
    * @param {string} selector @param {LocatorAction} step @param {boolean} [react]
    */
   async #act(selector, step, react = false) {
+    try {
+      return await this.#actOn(selector, step, react);
+    } catch (e) {
+      const target = this.#readable(selector);
+      const text = stepText(step.action, step.label, target);
+      if (e instanceof BatonError && e.code === "user-control") await this.#markNext(selector, text, step.hidden, step.label || target ? undefined : stepVerb(step.action));
+      this.#space._noteBlocked(e, text);
+      throw e;
+    }
+  }
+
+  /** @param {string} selector @param {string} text @param {boolean} [hidden] @param {string} [fill] the verb the page puts before the element's own name */
+  async #markNext(selector, text, hidden = false, fill) {
+    const bound = await this.#bound?.catch(() => undefined);
+    if (!bound || bound.pw.isClosed()) return;
+    const arg = { tag: OVERLAY_TAG, attr: OVERLAY_ATTR.step, event: OVERLAY_STEP_EVENT, step: JSON.stringify({ kind: "next", text, n: this.#space._stepNumber() }), fill };
+    await withTimeout(
+      this.#locator(bound.pw, selector, { peek: true, hidden }).then((loc) => loc.evaluateAll(markStep, arg)),
+      NEXT_MARK_TIMEOUT,
+      "overlay",
+    ).catch(() => {});
+  }
+
+  /** @param {PwLocator} loc @param {import("./overlay-page.js").OverlayStep} step @param {string} [fill] @returns {Promise<void>} */
+  async #mark(loc, step, fill) {
+    const arg = { tag: OVERLAY_TAG, attr: OVERLAY_ATTR.step, event: OVERLAY_STEP_EVENT, step: JSON.stringify(step), fill };
+    try {
+      if (!(await withTimeout(loc.evaluate(markStep, arg, { timeout: VIEW_TIMEOUT }), VIEW_TIMEOUT, "overlay"))) await this._setOverlayAttr(OVERLAY_ATTR.step, null);
+    } catch {
+      // Only for display: the action goes on without its tag.
+    }
+  }
+
+  /** @param {string} selector @param {LocatorAction} step @param {boolean} react */
+  async #actOn(selector, step, react) {
     const call = step.verb.replace(/\(.*$/, "");
     const timeout = step.timeout === undefined ? ACTION_TIMEOUT : actionTimeout(call, step.timeout);
     const loc = await this._locate(selector, { hidden: step.hidden });
@@ -1391,6 +1487,11 @@ export class Page {
         send: () => (step.effect ? send(loc, timeout) : ready ? send(loc, timeout).catch(rewrite) : waits(send)),
         point: point && (() => point(loc)),
         reacts: reacts && (() => reacts(loc)),
+        mark: () => {
+          const readable = this.#readable(selector);
+          const fill = step.label || readable ? undefined : doingVerb(step.action, step.detail);
+          return this.#mark(loc, { kind: "doing", text: doingText(step.action, step.label, readable, step.detail), n: this.#space._stepNumber() }, fill);
+        },
       },
       react,
     );
@@ -1516,9 +1617,15 @@ export class Page {
     const loc = selector === undefined ? undefined : await this._locate(selector);
     const target = selector === undefined ? null : this.#describe(selector);
     await this._logged({ action: "screenshot", target }, async () => {
-      if (this.#emulation.viewport) return this.#emulatedShot(file, loc, fullPage);
-      if (!loc) return pw.screenshot({ path: file, fullPage });
-      return loc.screenshot({ path: file }).catch((e) => Promise.reject(friendly(e, /** @type {string} */ (selector))));
+      // The overlay is for the person watching; the agent's picture is of the page alone.
+      await this._setOverlayAttr(OVERLAY_ATTR.shot, "1");
+      try {
+        if (this.#emulation.viewport) return await this.#emulatedShot(file, loc, fullPage);
+        if (!loc) return await pw.screenshot({ path: file, fullPage });
+        return await loc.screenshot({ path: file }).catch((e) => Promise.reject(friendly(e, /** @type {string} */ (selector))));
+      } finally {
+        await this._setOverlayAttr(OVERLAY_ATTR.shot, null);
+      }
     });
     return file;
   }
@@ -1546,7 +1653,14 @@ export class Page {
   /** @param {string} url @param {{ waitUntil?: "load" | "domcontentloaded" | "networkidle" | "commit", timeout?: number }} [options] */
   async goto(url, options) {
     assertNavigable(url);
-    const pw = await this.#pw();
+    /** @type {PwPage} */
+    let pw;
+    try {
+      pw = await this.#pw();
+    } catch (e) {
+      this.#space._noteBlocked(e, `Go to ${safeUrl(url)}`);
+      throw e;
+    }
     return this._receipt({ name: "goto", effect: false, log: { action: "goto", target: safeUrl(url) }, send: () => pw.goto(url, options) }, true);
   }
   /** @param {{ waitUntil?: "load" | "domcontentloaded" | "networkidle" | "commit", timeout?: number }} [options] */
@@ -1959,25 +2073,35 @@ class Mouse {
     const pw = await this.#pw();
     const send = () => pw.mouse.click(x, y, { button: options.button, clickCount: options.clickCount });
     return this.#page._receipt(
-      { name: `mouse.click(${x}, ${y})`, effect: true, log: { action: "click", target: `(${x}, ${y})`, label: options.label }, send, point: async () => ({ x, y }) },
+      { name: `mouse.click(${x}, ${y})`, effect: true, raw: true, log: { action: "click", target: `(${x}, ${y})`, label: options.label }, send, point: async () => ({ x, y }) },
       true,
     );
   }
   /** @param {number} x @param {number} y @param {{ steps?: number }} [options] */
   async move(x, y, options) {
-    await (await this.#pw()).mouse.move(x, y, options);
+    await this.#through((m) => m.move(x, y, options));
   }
   /** @param {{ button?: "left" | "right" | "middle" }} [options] */
   async down(options) {
-    await (await this.#pw()).mouse.down(options);
+    await this.#through((m) => m.down(options));
   }
   /** @param {{ button?: "left" | "right" | "middle" }} [options] */
   async up(options) {
-    await (await this.#pw()).mouse.up(options);
+    await this.#through((m) => m.up(options));
   }
   /** @param {number} dx @param {number} dy */
   async wheel(dx, dy) {
-    await (await this.#pw()).mouse.wheel(dx, dy);
+    await this.#through((m) => m.wheel(dx, dy));
+  }
+  /** Raw input passes through the overlay's buttons, as a pointer action does. @param {(m: PwPage["mouse"]) => Promise<void>} op */
+  async #through(op) {
+    const pw = await this.#pw();
+    await this.#page._setOverlayAttr(OVERLAY_ATTR.acting, "1");
+    try {
+      await op(pw.mouse);
+    } finally {
+      await this.#page._setOverlayAttr(OVERLAY_ATTR.acting, null);
+    }
   }
 }
 
@@ -2215,8 +2339,12 @@ async function reactsToPointer(l) {
   return !caretOnly;
 }
 
-/** Runs in the page: what a receipt compares before and after an action. */
-function readView() {
+/**
+ * Runs in the page: what a receipt compares before and after an action.
+ * @param {{ tag: string, attr: string, set: boolean } | undefined} acting
+ */
+function readView(acting) {
+  if (acting) for (const el of document.getElementsByTagName(acting.tag)) acting.set ? el.setAttribute(acting.attr, "1") : el.removeAttribute(acting.attr);
   return {
     url: location.href,
     title: document.title,

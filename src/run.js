@@ -143,7 +143,7 @@ TaskSpace: spaceId name ownership (properties); page(label) and userPage() retur
   requestHelp(reason, { until?: { url: string | RegExp } | { selector }, timeout? = 600000 })
     -> { resumed: "user" | "condition" }; the user does one step (a code, a captcha, a password)
     while the call waits. Give baton run a --timeout longer than the request's timeout.
-Exit code 5 is a hard stop: the user took the space over (in the app or with baton space) or stopped it.
+Exit code 5 is a hard stop: the user took the space over (with baton space) or stopped it.
   Do not retry. After a takeover, call takeOverTaskSpace(id) only when the user says to continue;
   after a stop, report and end. Error code "help-timeout" (also exit 5): the space is still the
   user's; treat it like a takeover.`,

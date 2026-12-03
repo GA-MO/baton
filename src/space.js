@@ -1,26 +1,25 @@
 // @ts-check
-// `baton space <id> takeover|release|stop|show|actions|preview`: the human side of a task space, used by
-// the desktop app and by people in a terminal. It writes the control file, and touches the record only
-// while it holds the lease; `actions` and `preview` only read.
 
 import { readActions } from "./actions.js";
 import { BrowserUnavailableError, browserState, raiseAgentChrome, withCdp } from "./browser.js";
 import { connectCdp, getJson } from "./cdp.js";
 import { UNLOAD_RESTORE, UNLOAD_SHIM } from "./dialogs.js";
 import { BatonError, asBatonError } from "./errors.js";
+import { OVERLAY_ATTR, setOverlayAttr } from "./overlay-page.js";
 import { IDLE_FINISH_MINUTES, acquireLease, clearUserControl, finishSpace, leaseHolder, listSpaces, loadSpace, readControl, saveSpace, spaceLastUsed, writeControl } from "./store.js";
 
 /** @typedef {import("./store.js").Paths} Paths */
 /** @typedef {"takeover" | "release" | "stop" | "show"} SpaceAction */
 export const SPACE_ACTIONS = /** @type {const} */ (["takeover", "release", "stop", "show"]);
-/** A capture takes about 50 ms; the app polls every 2 s, so a page that has not answered by then will not. */
 const PREVIEW_TIMEOUT = 2_000;
 
 /**
- * @param {Paths} p @param {number} port @param {number} id @param {SpaceAction} action
+ * `linger` is how long Stop leaves the pages open after the agent is stopped, so the overlay's bar can
+ * say so before its window closes.
+ * @param {Paths} p @param {number} port @param {number} id @param {SpaceAction} action @param {{ linger?: number }} [options]
  * @returns {Promise<{ id: number, control: import("./store.js").Control, targetId?: string }>}
  */
-export async function controlSpace(p, port, id, action) {
+export async function controlSpace(p, port, id, action, options = {}) {
   const loaded = loadSpace(p, id);
   const control = readControl(p, id);
   if (loaded.state === "missing") throw new BatonError("not-found", `there is no task space ${id}; \`baton status\` lists them`);
@@ -42,6 +41,7 @@ export async function controlSpace(p, port, id, action) {
     }
     case "stop": {
       writeControl(p, id, "stopped");
+      if (options.linger) await new Promise((r) => setTimeout(r, options.linger));
       // Adopted tabs were the user's before the agent took them, so Stop leaves them open, as finish() does.
       const closing = loaded.record.pages.filter((pg) => pg.origin !== "adopted").map((pg) => pg.targetId);
       await onBrowser(p, port, (send) => Promise.all(closing.map((targetId) => send("Target.closeTarget", { targetId }).catch(() => {}))));
@@ -123,10 +123,12 @@ export function spaceActions(p, id, since) {
 /**
  * A JPEG of the viewport of the space's most recently used page, scaled down to `width` CSS pixels
  * wide, with the point of the latest pointer action on that page. It goes over a connection to the
- * page's own CDP endpoint, which neither selects the tab nor raises its window.
- * @param {Paths} p @param {number} port @param {number} id @param {number} width
+ * page's own CDP endpoint, which neither selects the tab nor raises its window. It leaves out the
+ * in-page overlay unless `withOverlay`: hiding it for each of watch's previews would make it blink in
+ * the window the person looks at, which shows it anyway.
+ * @param {Paths} p @param {number} port @param {number} id @param {number} width @param {{ withOverlay?: boolean }} [options]
  */
-export async function spacePreview(p, port, id, width) {
+export async function spacePreview(p, port, id, width, options = {}) {
   const record = liveRecord(p, id);
   const st = await browserState(p, port);
   if (st.state !== "running") throw new BrowserUnavailableError(`the agent browser is ${st.state}`);
@@ -140,12 +142,18 @@ export async function spacePreview(p, port, id, width) {
     const { cssLayoutViewport: css, layoutViewport: device } = await send("Page.getLayoutMetrics");
     const scale = Math.min(1, width / css.clientWidth);
     const dpr = device.clientWidth / css.clientWidth;
-    const { data } = await send("Page.captureScreenshot", {
-      format: "jpeg",
-      quality: 70,
-      clip: { x: css.pageX, y: css.pageY, width: css.clientWidth, height: css.clientHeight, scale: scale / dpr },
-    });
-    return { data, scale };
+    const overlay = (/** @type {string | null} */ value) => send("Runtime.evaluate", { expression: `(${setOverlayAttr})(${JSON.stringify([OVERLAY_ATTR.shot, value])})` });
+    if (!options.withOverlay) await overlay("1");
+    try {
+      const { data } = await send("Page.captureScreenshot", {
+        format: "jpeg",
+        quality: 70,
+        clip: { x: css.pageX, y: css.pageY, width: css.clientWidth, height: css.clientHeight, scale: scale / dpr },
+      });
+      return { data, scale };
+    } finally {
+      if (!options.withOverlay) await overlay(null);
+    }
   });
   // Measured: a page showing alert() or confirm() answers neither call until the dialog closes.
   /** @type {NodeJS.Timeout | undefined} */

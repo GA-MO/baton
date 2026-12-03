@@ -392,7 +392,7 @@ export function publicEmulation(e) {
 }
 
 /** @param {Emulation} e */
-export const isEmulating = (e) => Object.values(e).some((v) => v !== null);
+const isEmulating = (e) => Object.values(e).some((v) => v !== null);
 
 /**
  * Every CDP command that puts the page in state `e`, each part set or cleared, so applying a state

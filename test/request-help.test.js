@@ -41,10 +41,12 @@ async function fakeSpace() {
       return {};
     },
   };
-  const newRun = () => new Run(p, /** @type {any} */ ({ contexts: () => [context], on() {} }), /** @type {any} */ (session));
+  /** @type {import("../src/notify.js").Notification[]} */
+  const notified = [];
+  const newRun = () => new Run(p, /** @type {any} */ ({ contexts: () => [context], on() {} }), /** @type {any} */ (session), { notify: (n) => notified.push(n) });
   const run = newRun();
   const task = await run.taskSpace(r.id);
-  return { p, id: r.id, run, task, state, newRun };
+  return { p, id: r.id, run, task, state, newRun, notified };
 }
 
 /** Advances the fake clock and lets the waiting loop run its file and page checks. @param {number} ms */
@@ -90,6 +92,19 @@ test("requestHelp hands the space over with its reason and resumes when the user
   assert.equal(run.controlError(), undefined);
   writeControl(p, id, "user");
   assert.equal((await spaceStatus(p)).helpReason, null, "a later take-over does not show the old reason");
+  await run.dispose();
+});
+
+test("requestHelp shows a notification with the site, who waits and the reason", async () => {
+  const { id, run, task, notified } = await fakeSpace();
+  const wait = track(task.requestHelp(REASON));
+  await tick(0);
+  assert.deepEqual(notified, [{ title: "bank.example needs you", subtitle: `Agent is waiting in task space ${id}`, message: REASON }]);
+  await tick(10_000);
+  assert.equal(notified.length, 1, "one notification per request, not one per check");
+  writeControl(run.paths, id, "stopped");
+  await tick(1_000);
+  assert.ok(wait.done);
   await run.dispose();
 });
 
@@ -139,7 +154,7 @@ test("a help request times out with help-timeout, the space stays the user's, an
   assert.ok(wait.error instanceof BatonError && wait.error.code === "help-timeout" && wait.error.exit === 5, String(wait.error));
   assert.match(wait.error.message, /takeOverTaskSpace\(\d+\) only after they say to continue/);
   assert.equal(readControl(p, id), "user");
-  assert.equal((await spaceStatus(p)).helpReason, REASON, "the app still shows what the agent asked for");
+  assert.equal((await spaceStatus(p)).helpReason, REASON, "baton status still shows what the agent asked for");
   await run.dispose();
 
   await assert.rejects(newRun().taskSpace(id), (e) => e instanceof BatonError && e.code === "user-control");

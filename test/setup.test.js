@@ -44,7 +44,8 @@ test("agents reports which agents exist and whether the skill is linked", () => 
   assert.deepEqual(cli(home, "agents"), [
     { id: "claude-code", name: "Claude Code", kind: "skill", detected: true, installed: false, path: "~/.claude/skills/baton", target: null, via: null },
     { id: "codex", name: "Codex", kind: "skill", detected: false, installed: false, path: "~/.codex/skills/baton", target: null, via: null },
-    { id: "cursor", name: "Cursor", kind: "skill", detected: true, installed: false, path: "~/.cursor/skills/baton", target: null, via: null },
+    { id: "cursor", name: "Grok Build", kind: "skill", detected: true, installed: false, path: "~/.cursor/skills/baton", target: null, via: null },
+    { id: "grok", name: "Grok Build CLI", kind: "skill", detected: false, installed: false, path: "~/.grok/skills/baton", target: null, via: null },
     {
       id: "claude-desktop",
       name: "Claude Desktop",
@@ -58,7 +59,7 @@ test("agents reports which agents exist and whether the skill is linked", () => 
   ]);
 });
 
-test("a link to another baton skill copy, such as the one inside Baton.app, counts as installed and says where it points", () => {
+test("a link to another baton skill copy, such as an older install's, counts as installed and says where it points", () => {
   const home = fakeHome(".claude", ".codex", ".cursor");
   const appCopy = fs.realpathSync(tempDir("baton-baton-app-"));
   fs.copyFileSync(path.join(SKILL_DIR, "SKILL.md"), path.join(appCopy, "SKILL.md"));
@@ -70,7 +71,7 @@ test("a link to another baton skill copy, such as the one inside Baton.app, coun
   }
   assert.deepEqual(
     cli(home, "agents").map((/** @type {any} */ a) => [a.id, a.installed, a.target]),
-    [["claude-code", true, appCopy], ["codex", false, other], ["cursor", false, "/Applications/baton-gone.app/skill"], ["claude-desktop", false, null]],
+    [["claude-code", true, appCopy], ["codex", false, other], ["cursor", false, "/Applications/baton-gone.app/skill"], ["grok", false, null], ["claude-desktop", false, null]],
   );
 });
 
@@ -85,7 +86,7 @@ test("setup links the skill into every detected agent, writes a working wrapper,
   });
   for (const root of [".claude", ".cursor"]) assert.equal(fs.readlinkSync(path.join(home, root, "skills", "baton")), SKILL_DIR);
   assert.equal(fs.existsSync(path.join(home, ".codex")), false, "an agent that is not installed is left alone");
-  assert.deepEqual(cli(home, "agents").map((/** @type {any} */ a) => a.installed), [true, false, true, false]);
+  assert.deepEqual(cli(home, "agents").map((/** @type {any} */ a) => a.installed), [true, false, true, false, false]);
 
   const wrapper = path.join(home, ".local", "bin", "baton");
   const ran = spawnSync(wrapper, ["help"], { encoding: "utf8", env: { ...process.env, BATON_HOME: path.join(home, "baton-home") } });
@@ -173,7 +174,7 @@ test("Claude Desktop is found by its app, and setup adds Baton's server even bef
   const apps = appsWithClaude();
   assert.deepEqual(
     cli(home, "agents", "--apps-dir", apps).map((/** @type {any} */ a) => [a.id, a.detected]),
-    [["claude-code", false], ["codex", false], ["cursor", false], ["claude-desktop", true]],
+    [["claude-code", false], ["codex", false], ["cursor", false], ["grok", false], ["claude-desktop", true]],
   );
   const r = cli(home, "setup", "--apps-dir", apps);
   assert.deepEqual(r.agents, [{ id: "claude-desktop", kind: "mcp", path: `~/${DESKTOP}/claude_desktop_config.json`, result: "installed", restart: "Claude Desktop" }]);
@@ -237,6 +238,59 @@ test("with the Baton extension installed in Claude Desktop, setup adds no second
 test("BATON_AGENT names the agent, ahead of a coding agent's own variable", async () => {
   const { detectAgent } = await import("../src/setup.js");
   assert.equal(detectAgent({ BATON_AGENT: "claude-desktop", CURSOR_AGENT: "1" }), "Claude");
-  assert.equal(detectAgent({ CURSOR_AGENT: "1" }), "Cursor");
+  assert.equal(detectAgent({ CURSOR_AGENT: "1" }), "Grok Build");
+  assert.equal(detectAgent({ BATON_AGENT: "grok" }), "Grok Build");
   assert.equal(detectAgent({ BATON_AGENT: "nobody" }), "Agent");
+});
+
+test("baton doctor --fix links the skill into whichever of ~/.cursor and ~/.grok exist, and a second run changes nothing", () => {
+  /** @type {Record<string, [string, string]>} */
+  const rows = { ".cursor": ["skill:cursor", "Grok Build has the baton skill (~/.cursor/skills/baton)"], ".grok": ["skill:grok", "Grok Build CLI has the baton skill (~/.grok/skills/baton)"] };
+  for (const roots of [[".cursor"], [".grok"], [".cursor", ".grok"], []]) {
+    const home = fakeHome(...roots);
+    const doctor = () => baton(["doctor", "--fix", "--json", "--home-dir", home, "--apps-dir", NO_APPS, "--chrome-app", NO_APPS, "--chrome-dir", path.join(home, "Chrome")]).json();
+    const first = doctor();
+    const skillRows = (/** @type {any} */ r) => r.checks.filter((/** @type {any} */ c) => c.id.startsWith("skill:")).map((/** @type {any} */ c) => [c.id, c.status, c.detail]);
+    assert.deepEqual(first.fixed.filter((/** @type {string} */ id) => id.startsWith("skill:")), roots.map((r) => rows[r][0]), roots.join(" ") || "no agent");
+    assert.deepEqual(skillRows(first), roots.map((r) => [rows[r][0], "pass", rows[r][1]]), roots.join(" ") || "no agent");
+    for (const r of [".cursor", ".grok"]) {
+      const link = path.join(home, r, "skills", "baton");
+      if (roots.includes(r)) assert.equal(fs.readlinkSync(link), SKILL_DIR, link);
+      else assert.equal(fs.existsSync(path.join(home, r)), false, `${r} is not created`);
+    }
+    const before = tree(home);
+    const again = doctor();
+    assert.deepEqual(again.fixed, [], roots.join(" ") || "no agent");
+    assert.deepEqual(skillRows(again), skillRows(first));
+    assert.deepEqual(tree(home), before);
+  }
+});
+
+test("GROK_HOME moves the Grok Build CLI's folder: empty means ~/.grok, a missing folder or a file is not the CLI, a folder gets the skill", () => {
+  const home = fakeHome(".grok");
+  const outside = fs.realpathSync(tempDir("baton-grok-home-"));
+  const file = path.join(outside, "a-file");
+  fs.writeFileSync(file, "");
+  const setup = (/** @type {string} */ grokHome, /** @type {string} */ cwd = outside) => {
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL("../bin/baton.js", import.meta.url)), "setup", "--json", "--home-dir", home, "--apps-dir", NO_APPS], {
+      cwd,
+      encoding: "utf8",
+      env: { ...process.env, GROK_HOME: grokHome, BATON_HOME: tempDir("baton-cli-") },
+    });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    return JSON.parse(r.stdout).agents.map((/** @type {any} */ a) => [a.id, a.result, a.path]);
+  };
+  for (const missing of [path.join(outside, "nowhere"), file]) {
+    assert.deepEqual(setup(missing), [], missing);
+    assert.equal(fs.existsSync(path.join(home, ".grok", "skills")), false, "~/.grok is not the CLI's folder while GROK_HOME is set");
+    assert.equal(fs.existsSync(path.join(outside, "nowhere")), false, "a missing GROK_HOME is not created");
+  }
+  assert.deepEqual(setup(""), [["grok", "installed", "~/.grok/skills/baton"]]);
+  fs.mkdirSync(path.join(outside, "grok"));
+  assert.deepEqual(setup(path.join(outside, "grok")), [["grok", "installed", path.join(outside, "grok", "skills", "baton")]]);
+  assert.equal(fs.readlinkSync(path.join(outside, "grok", "skills", "baton")), SKILL_DIR);
+  const before = tree(outside);
+  assert.deepEqual(setup(path.join(outside, "grok")), [["grok", "unchanged", path.join(outside, "grok", "skills", "baton")]]);
+  assert.deepEqual(setup("grok"), [["grok", "unchanged", path.join(outside, "grok", "skills", "baton")]], "a relative GROK_HOME is read from the current directory");
+  assert.deepEqual(tree(outside), before);
 });

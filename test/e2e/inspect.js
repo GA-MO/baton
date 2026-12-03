@@ -1,12 +1,9 @@
 // @ts-check
-// The inspection calls (console, network, request, emulate, layout, metrics, screenshot) end to end
-// against a real agent Chrome and fixtures/inspect.html, with the live view attached for the emulation
-// checks. Prints one JSON line per check and exits 1 if any fails.
 //   BATON_HOME=<scratch dir> BATON_PORT=9543 FIXTURE_PORT=9544 node test/e2e/inspect.js
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { BATON, FIXTURES, baton, fixtureServer, frontmost, liveClient, runScript, scratchEnv, sleep, stopBrowser } from "./harness.js";
+import { BATON, FIXTURES, baton, fixtureServer, frontmost, runScript, scratchEnv, sleep, stopBrowser } from "./harness.js";
 
 const { home, port, env } = scratchEnv();
 /** @type {{ name: string, ok: boolean }[]} */
@@ -20,7 +17,7 @@ const sampler = frontmost(path.dirname(home));
 const PAGE = `${FIXTURES}/inspect.html`;
 /** Runs a script on space 1's p1 and returns what it printed as JSON. @param {string} body */
 const run = (body) => JSON.parse(runScript(env, `const t = await taskSpace(1); const p = t.page("p1"); const out = {}; ${body}; console.log(JSON.stringify(out));`).trim().split("\n").at(-1) ?? "null");
-/** The same, without blocking this process, so the live client keeps talking while the run works. @param {string} body */
+/** @param {string} body */
 const runAsync = (body) =>
   new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [BATON, "run"], { env, stdio: ["pipe", "pipe", "inherit"] });
@@ -63,10 +60,7 @@ try {
 
   const sizes = (/** @type {any} */ x) => `${x.iw}x${x.cw}x${x.dpr}x${x.touch}`;
   const read = `await p.evaluate(() => ({ iw: innerWidth, cw: document.documentElement.clientWidth, dpr: devicePixelRatio, touch: navigator.maxTouchPoints, ow: outerWidth, oh: outerHeight }))`;
-  const live = await liveClient(env, 1);
-  live.send({ type: "view", width: 1200, height: 700, dpr: 2 });
-  await sleep(800);
-  const fitted = run(`out.v = ${read}`).v;
+  const before = run(`out.v = ${read}`).v;
   const shot = path.join(home, "phone.png");
   const emulated = runAsync(`
     out.state = await p.emulate({ device: "iphone-15" });
@@ -82,13 +76,9 @@ try {
     out.during = ${read};
     out.bounds = (await t.cdp("Browser.getWindowForTarget", { targetId: p.targetId })).bounds;
   `);
-  // Baton's window resizes while the run emulates: the live view must not size the window from the phone's viewport.
-  await sleep(2500);
-  live.send({ type: "view", width: 1100, height: 650, dpr: 2 });
   const e = /** @type {any} */ (await emulated);
   await sleep(1500);
   const afterRun = run(`out.v = ${read}; const t0 = Date.now(); await p.evaluate(() => fetch("/api/whoami?y=" + Math.random()).then((r) => r.text())); out.fetch = Date.now() - t0;`);
-  check("the live view fitted the window first", fitted.iw === 1200, { fitted });
   check("iphone-15 emulates 393 px at dpr 3 with touch", e.v.cw === 393 && e.v.dpr === 3 && e.v.touch === 5, { v: e.v });
   const logout = e.layout.boxes.find((/** @type {any} */ b) => b.selector === "#logout");
   check("layout finds the logout off-screen and the page scrolling sideways", e.layout.scrollsHorizontally && logout.right > 393 && !logout.inViewport && e.layout.overflowing.some((/** @type {any} */ o) => o.right === logout.right), { layout: { ...e.layout, boxes: e.layout.boxes.length } });
@@ -97,10 +87,8 @@ try {
   const m = e.metrics;
   check("metrics give vitals and counters", m.ttfb > 0 && m.fcp > 0 && m.lcp >= m.fcp && m.cls >= 0 && m.elements > 0 && m.rendererNodes > 0 && m.rendererListeners > 0 && m.jsHeapUsedMB > 0, { metrics: m });
   check("slow 3G adds its latency", e.slowFetch >= 2000, { ms: e.slowFetch });
-  check("while emulated, a resize of the live view leaves the window alone", e.during.cw === 393 && e.bounds.width === fitted.ow, { during: e.during, bounds: e.bounds, fitted });
-  check("the run's end resets the emulation and the live view fits the window to its new size", afterRun.v.iw === 1100 && afterRun.v.dpr === 2 && afterRun.v.touch === 0 && afterRun.fetch < 500, { after: afterRun });
-  live.ws.close();
-  live.proc.stdin?.end();
+  check("while emulated, the window keeps its size", e.during.cw === 393 && e.bounds.width === before.ow, { during: e.during, bounds: e.bounds, before });
+  check("the run's end resets the emulation", afterRun.v.iw === before.iw && afterRun.v.dpr === before.dpr && afterRun.v.touch === 0 && afterRun.fetch < 500, { afterRun, before });
 
   const actions = fs.readFileSync(path.join(home, "spaces", "1.actions.jsonl"), "utf8");
   check("the timeline holds metadata only", !/S3CRET|somchai|kaboom/.test(actions) && /"action":"emulate","label":null,"target":"iphone-15 393x852"/.test(actions) && /"target":"request #\d+ body"/.test(actions));

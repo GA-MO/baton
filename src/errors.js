@@ -1,6 +1,4 @@
 // @ts-check
-// Every failure baton reports on purpose is a BatonError: a stable code for `--json` callers (the app)
-// and the exit code agents already know.
 
 export const EXIT = { ok: 0, scriptError: 1, usage: 2, browserUnavailable: 3, spaceBusy: 4, userControl: 5 };
 

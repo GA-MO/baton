@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { EXIT, BatonError, asBatonError, errorJson } from "../src/errors.js";
+import { VERSION, locate, markRunning } from "../src/install.js";
 import { batonHome, paths } from "../src/store.js";
 
 const USAGE = `baton: drive your own local Google Chrome from agent scripts
@@ -20,7 +21,7 @@ const USAGE = `baton: drive your own local Google Chrome from agent scripts
   baton import --all [--except <domain,...>] [--from <Chrome profile dir>]
                                            copy every site's data, minus the excepted domains
                                            (run imports yourself in Terminal; the browser must be stopped,
-                                           or pass --stop-browser to stop it first; --json for the app)
+                                           or pass --stop-browser to stop it first; --json for scripts)
   baton profiles [--json]                  list your Chrome profile dirs and their names
   baton sites [--from <dir>] [--days 90] [--limit 200] [--json]
                                            the sites you visit most, grouped by domain
@@ -34,17 +35,23 @@ const USAGE = `baton: drive your own local Google Chrome from agent scripts
   baton space <id> watch [--width 960] --json
                                            follow a space: one JSON event per line (state, new
                                            actions, previews) until it finishes or stdin closes
-  baton space <id> live [--json]           serve the space's page to Baton's window on 127.0.0.1:
-                                           prints { port, token }, streams frames, and forwards
-                                           the user's input while the user holds the space
   baton agents [--json]                    agents found on this Mac and whether they have Baton
-  baton setup [--agents claude-code,codex,cursor,claude-desktop] [--cli] [--json]
+  baton setup [--agents claude-code,codex,cursor,grok,claude-desktop] [--cli] [--json]
                                            link the baton skill into each coding agent and add the
                                            Baton MCP server to Claude Desktop's config (default: every
                                            agent found); with --cli, write ~/.local/bin/baton
+  baton doctor [--fix] [--json]            check Chrome, the baton command, PATH, each agent's link, the
+                                           port and access to your Chrome profiles; --fix repairs what
+                                           baton owns and checks again (exit 1 while a check fails)
+  baton update [--auto-check on|off]       install the newest baton and the Node.js it runs on, or
+                                           turn the daily update check on or off
+  baton overlay [--cursor on|off]          show the in-page overlay's setting, or turn on or off the
+                                           pointer that shows where the agent clicks (off by default)
+  baton --version                          print this baton's version
   baton help
 
-Environment: BATON_HOME (default ~/Library/Application Support/Baton), BATON_PORT (default 9333).`;
+Environment: BATON_HOME (default ~/Library/Application Support/Baton), BATON_PORT (default 9333),
+BATON_NOTIFY=off (no notification when a script waits for you in requestHelp).`;
 
 
 /** Errors go to stdout as `{ "error": { code, message } }` when the caller asked for JSON. */
@@ -53,9 +60,20 @@ const JSON_OUTPUT = process.argv.includes("--json");
 /** @param {string[]} argv */
 async function main(argv) {
   const [command, ...rest] = argv;
+  if (command === "--version" || command === "version") {
+    console.log(VERSION);
+    return 0;
+  }
   const home = batonHome();
   const p = paths(home);
   enableCompileCache(p.cache);
+  const install = locate();
+  if (install.kind === "cli") markRunning(install.dir);
+  if (install.kind === "cli" && command !== "update") {
+    const { checkInBackgroundWhenDue, noticeNewerVersion } = await import("../src/self-update.js");
+    if (!JSON_OUTPUT && command !== "mcp") noticeNewerVersion(install.dir);
+    checkInBackgroundWhenDue(install.dir);
+  }
   switch (command) {
     case "run": {
       const { values } = parseArgs({
@@ -114,7 +132,7 @@ async function main(argv) {
       });
       const { SPACE_ACTIONS, controlSpace, spaceActions, spacePreview } = await import("../src/space.js");
       const [id, name] = positionals;
-      const commands = [...SPACE_ACTIONS, "actions", "preview", "watch", "live"];
+      const commands = [...SPACE_ACTIONS, "actions", "preview", "watch"];
       if (!/^\d+$/.test(id ?? "") || !commands.includes(name) || positionals.length !== 2) return usage(`space needs an id and one of ${commands.join(", ")}`);
       const { cdpPort } = await import("../src/browser.js");
       const { ensureDirs } = await import("../src/store.js");
@@ -138,16 +156,6 @@ async function main(argv) {
           emit: (e) => process.stdout.write(`${JSON.stringify(e)}\n`),
           stopped: /** @type {Promise<void>} */ (stopped),
         });
-        return 0;
-      }
-      if (name === "live") {
-        const { startLive } = await import("../src/live.js");
-        const stopped = new Promise((resolve) => {
-          process.stdin.on("end", resolve).on("close", resolve).on("error", resolve).resume();
-        });
-        const live = await startLive(p, cdpPort(), Number(id), { stopped: /** @type {Promise<void>} */ (stopped) });
-        process.stdout.write(`${JSON.stringify({ port: live.port, token: live.token })}\n`);
-        await live.done;
         return 0;
       }
       if (name === "preview") {
@@ -188,14 +196,17 @@ async function main(argv) {
         await stop(p);
       }
       const r = await importProfile(p, { chromeDir, fromProfile: values.from, filter });
+      const undecryptable = r.items.flatMap((i) => (i.status === "imported" && i.undecryptable ? [[i.name, i.undecryptable]] : []));
       if (values.json) {
         // An item the source profile lacks is null: nothing was imported and the agent's copy is unchanged.
-        console.log(JSON.stringify({ items: Object.fromEntries(r.items.map((i) => [i.name, i.status === "imported" ? i.count : null])) }));
+        console.log(JSON.stringify({ items: Object.fromEntries(r.items.map((i) => [i.name, i.status === "imported" ? i.count : null])), ...(undecryptable.length ? { undecryptable: Object.fromEntries(undecryptable) } : {}) }));
         return 0;
       }
       for (const [d, n] of r.perDomain) console.log(`${d}\t${n} cookies`);
       console.log(filter.kind === "all" ? `from every site${filter.except.length ? ` except ${filter.except.join(", ")}` : ""}:` : "in total:");
       for (const item of r.items) console.log(item.status === "imported" ? `  ${item.count} ${item.unit}` : `  ${item.unit}: not in this Chrome profile, left unchanged`);
+      for (const [, n] of undecryptable)
+        console.log(`  ${n} cookies left out: the agent Chrome cannot decrypt them. Chrome 158 and later encrypts cookies with another key in a profile outside Chrome's own folder; sign in to those sites in the agent browser instead`);
       console.log(`into ${r.destination}`);
       return 0;
     }
@@ -254,9 +265,61 @@ async function main(argv) {
       else {
         for (const a of r.agents) console.log(`${a.id}\t${a.result}\t${a.path}`);
         if (r.cli) console.log(`cli\t${r.cli.result}\t${r.cli.path}`);
-        if (r.agents.length === 0 && !r.cli) console.log("no agent found; name one with --agents claude-code,codex,cursor,claude-desktop");
+        if (r.agents.length === 0 && !r.cli) console.log("no agent found; name one with --agents claude-code,codex,cursor,grok,claude-desktop");
         for (const a of r.agents) if (a.restart) console.log(`Quit and reopen ${a.restart} to load Baton.`);
       }
+      return 0;
+    }
+    case "doctor": {
+      const { values } = parseArgs({
+        args: rest,
+        options: { json: { type: "boolean" }, fix: { type: "boolean" }, "home-dir": { type: "string" }, "apps-dir": { type: "string" }, "chrome-app": { type: "string" }, "chrome-dir": { type: "string" } },
+      });
+      for (const flag of /** @type {const} */ (["home-dir", "apps-dir", "chrome-app", "chrome-dir"])) {
+        const dir = values[flag];
+        if (dir !== undefined && !path.isAbsolute(dir)) return usage(`--${flag} must be an absolute path`);
+      }
+      const { doctor, doctorLines } = await import("../src/doctor.js");
+      const { CHROME_APP } = await import("../src/browser.js");
+      const { DEFAULT_CHROME_DIR } = await import("../src/import.js");
+      const r = await doctor(
+        { home: values["home-dir"] ?? os.homedir(), p, applications: values["apps-dir"] ? [values["apps-dir"]] : undefined, chromeApp: values["chrome-app"] ?? CHROME_APP, chromeDir: values["chrome-dir"] ?? DEFAULT_CHROME_DIR },
+        { fix: Boolean(values.fix) },
+      );
+      console.log(values.json ? JSON.stringify(r) : doctorLines(r).join("\n"));
+      return r.ok ? 0 : EXIT.scriptError;
+    }
+    case "update": {
+      const { values } = parseArgs({ args: rest, options: { "auto-check": { type: "string" } } });
+      const auto = values["auto-check"];
+      if (auto !== undefined && auto !== "on" && auto !== "off") return usage("--auto-check must be on or off");
+      const { setAutomaticChecks, update } = await import("../src/self-update.js");
+      if (auto !== undefined) {
+        if (install.kind !== "cli") return usage("--auto-check is for the baton that install.sh installed, not a source checkout");
+        setAutomaticChecks(install.dir, auto === "on");
+        console.log(auto === "on" ? "Automatic update checks are on: baton checks GitHub for a newer version at most once a day when you use it." : "Automatic update checks are off: baton contacts GitHub only when you run baton update.");
+        return 0;
+      }
+      const r = await update({ install });
+      console.log(r.state === "updated" ? `Updated baton ${r.from} to ${r.to}.` : `baton ${r.version} is up to date.`);
+      return 0;
+    }
+    case "overlay": {
+      const { values } = parseArgs({ args: rest, options: { cursor: { type: "string" }, json: { type: "boolean" } } });
+      const cursor = values.cursor;
+      if (cursor !== undefined && cursor !== "on" && cursor !== "off") return usage("--cursor must be on or off");
+      const { readOverlaySettings, writeOverlaySettings } = await import("../src/overlay.js");
+      const { ensureDirs } = await import("../src/store.js");
+      ensureDirs(p);
+      if (cursor !== undefined) writeOverlaySettings(p, { ...readOverlaySettings(p), cursor: cursor === "on" });
+      const settings = readOverlaySettings(p);
+      if (values.json) console.log(JSON.stringify(settings));
+      else
+        console.log(
+          settings.cursor
+            ? "The agent cursor is on: in the agent's pages a pointer moves to each point the agent clicks, with a ring as it clicks."
+            : "The agent cursor is off: the agent's pages show the frame and the Agent driving bar only.",
+        );
       return 0;
     }
     case "help":

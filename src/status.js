@@ -39,7 +39,6 @@ export function spaceStatus(p, r, targets) {
 
 /** @param {Paths} p @param {number} port */
 export async function status(p, port) {
-  // The app polls status every 5 s, which makes it the place where forgotten spaces get finished.
   await finishUnneededSpaces(p, port).catch(() => []);
   const st = await browserState(p, port);
   const stats = st.state === "running" ? await browserStats(p, st.port) : undefined;

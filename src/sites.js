@@ -1,6 +1,6 @@
 // @ts-check
-// `baton sites`: which sites the user visits, so the app can offer them for import. Reads a private
-// copy of the source profile's History (`sqliteBackup`), which works while the user's Chrome has it locked.
+// Reads a private copy of the source profile's History (`sqliteBackup`), which works while the user's
+// Chrome has it locked.
 
 import fs from "node:fs";
 import os from "node:os";

@@ -1,0 +1,26 @@
+{
+  "manifest_version": "0.3",
+  "name": "baton",
+  "display_name": "Baton",
+  "version": "__VERSION__",
+  "description": "Let Claude drive your own local Google Chrome: open sites you are signed in to, fill forms, read pages, download files.",
+  "long_description": "Baton gives Claude its own Chrome profile on this Mac, with the sign-ins you chose to import. Claude runs short scripts against it and never takes focus from you. When a site needs a password or a one-time code, Claude hands the page to you in the agent's Chrome window. Requires the baton command: run curl -fsSL https://raw.githubusercontent.com/GA-MO/baton/main/install.sh | bash in Terminal first. Nothing leaves this Mac.",
+  "author": { "name": "GA-MO" },
+  "icon": "icon.png",
+  "server": {
+    "type": "binary",
+    "entry_point": "server/baton-mcp.sh",
+    "mcp_config": {
+      "command": "/bin/sh",
+      "args": ["${__dirname}/server/baton-mcp.sh"],
+      "env": { "BATON_AGENT": "claude-desktop" }
+    }
+  },
+  "tools": [
+    { "name": "run", "description": "Run one JavaScript script against the agent Chrome with the Baton API." },
+    { "name": "wait", "description": "Keep waiting for a script that is still running, such as one waiting for the user." },
+    { "name": "help", "description": "The Baton guide and API reference." }
+  ],
+  "keywords": ["browser", "chrome", "automation"],
+  "compatibility": { "platforms": ["darwin"] }
+}

@@ -5,6 +5,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { test } from "node:test";
 import { BatonError } from "../src/errors.js";
+import { setOverlayAttr } from "../src/overlay-page.js";
 import { Run } from "../src/runtime.js";
 import { clearUserControl, createSpace, ensureDirs, paths, saveSpace, writeControl } from "../src/store.js";
 import { tempDir } from "./tmp.js";
@@ -175,8 +176,9 @@ async function payPage(spec) {
   };
   const keyboard = { type: async () => Promise.reject(CLOSED) };
   const goto = async () => Promise.reject(new Error("page.goto: net::ERR_NAME_NOT_RESOLVED"));
-  // The settle wait asks the page whether its DOM is still; this page always is.
-  const evaluate = async (/** @type {unknown} */ fn, /** @type {any} */ arg) => (arg && "quiet" in arg ? true : next());
+  // The settle wait asks the page whether its DOM is still; this page always is. The overlay's own
+  // switches are no receipt read.
+  const evaluate = async (/** @type {unknown} */ fn, /** @type {any} */ arg) => (fn === setOverlayAttr ? undefined : arg && "quiet" in arg ? true : next());
   const made = await fakePage({ locator: () => button, evaluate, keyboard, goto });
   return { ...made, input };
 }
@@ -393,7 +395,7 @@ test("agent pages answer alert, confirm and prompt through baton, never through 
   assert.match(printed.join("\n"), /page p1 still had a confirm dialog open when the script ended; baton dismissed it/);
 });
 
-test("while the user holds the space, a run passes dialog requests on to the live view instead of claiming them", async () => {
+test("while the user holds the space, a run passes dialog requests on, so Chrome shows its own dialog to the user, instead of claiming them", async () => {
   const { page, run, cdpEvent, cdpSent, p, spaceId } = await fakePage();
   await page.url();
   writeControl(p, spaceId, "user");
