@@ -380,7 +380,7 @@ test("doctor fails sign-ins while the agent profile holds cookies the agent Chro
     const failing = signIns();
     assert.equal(failing.status, "fail");
     assert.match(failing.detail, /^2 cookies in the agent browser use a key the agent Chrome does not read, so it deletes them and the other cookies of their sites when it starts/);
-    assert.equal(failing.command, "baton stop && baton import --only github.com");
+    assert.equal(failing.command, "baton stop && baton import --only trello.com");
 
     const fix = new DatabaseSync(path.join(s.agent, "Cookies"));
     fix.exec("DELETE FROM cookies WHERE name LIKE 'v11%'");

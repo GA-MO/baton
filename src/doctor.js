@@ -4,11 +4,12 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { browserState, cdpPort } from "./browser.js";
-import { cookieCount, readImportRecord, undecryptableCookies } from "./imported.js";
-import { FULL_DISK_ACCESS, chromeAccess, chromeDeniedMessage } from "./import.js";
+import { cookieCount, readImportRecord, undecryptableCookieHosts } from "./imported.js";
+import { DOMAIN, FULL_DISK_ACCESS, chromeAccess, chromeDeniedMessage } from "./import.js";
 import { ROOT, locate, realpathOrNull } from "./install.js";
 import { INSTALL_COMMAND } from "./self-update.js";
 import { linkStates, setup } from "./setup.js";
+import { registrableDomain } from "./sites.js";
 
 /** @typedef {import("./store.js").Paths} Paths */
 
@@ -161,20 +162,28 @@ function chromeProfiles(w) {
   };
 }
 
+/** @param {string[]} hosts */
+function importableSites(hosts) {
+  const domains = hosts.map(registrableDomain).filter((d) => DOMAIN.test(d) && !/^[\d.]+$/.test(d) && !d.endsWith(".localhost"));
+  return [...new Set(domains)].sort();
+}
+
 /** @param {Where} w @returns {Promise<Finding>} */
 async function signIns(w) {
   const cookies = path.join(w.p.userData, "Default", "Cookies");
   // Only a file that is not a database means an empty start: a locked file or a hot journal is Chrome mid-write.
-  const dropped = await undecryptableCookies(cookies).catch((/** @type {Error & { errcode?: number }} */ e) => (e.errcode === SQLITE_NOTADB ? e : 0));
+  const dropped = await undecryptableCookieHosts(cookies).catch((/** @type {Error & { errcode?: number }} */ e) => (e.errcode === SQLITE_NOTADB ? e : []));
   if (dropped instanceof Error)
     return manual("sign-ins", `The agent browser's cookies cannot be read (${dropped.message} in ${cookies}), so the agent Chrome starts with none`, "Run baton stop, then baton import again for the sites you need", "baton stop && baton import --only github.com");
-  if (dropped)
+  if (dropped.length) {
+    const sites = importableSites(dropped);
     return manual(
       "sign-ins",
-      `${cookieCount(dropped)} in the agent browser use a key the agent Chrome does not read, so it deletes them and the other cookies of their sites when it starts, and those sites sign the agent out`,
-      "Run baton stop, then baton import again for the sites you need. If this comes back after an import, this Chrome version no longer lets baton turn off its second cookie key: update baton",
-      "baton stop && baton import --only github.com",
+      `${cookieCount(dropped.length)} in the agent browser ${dropped.length === 1 ? "uses" : "use"} a key the agent Chrome does not read, so it deletes them and the other cookies of their sites when it starts, and those sites sign the agent out. If they come back after an import, this Chrome version ignores the switch that turns its second cookie key off: run baton update`,
+      sites.length ? "Quit the agent Chrome and import those sites again" : "Sign in to those sites again in the agent browser",
+      sites.length ? `baton stop && baton import --only ${sites.join(",")}` : null,
     );
+  }
   const record = readImportRecord(w.p.imported);
   if (record) return pass("sign-ins", `The agent browser has sign-ins imported from your Chrome profile "${record.from}" on ${record.at}`);
   return { check: { id: "sign-ins", status: "off", detail: "The agent browser has none of your sign-ins; copy a site's sign-in yourself in Terminal, not through an agent", command: "baton import --only github.com" } };

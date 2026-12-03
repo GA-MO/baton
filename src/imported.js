@@ -1,8 +1,8 @@
 // @ts-check
 // Query snapshots under BATON_HOME/imported, written by `baton import` and read by the history and
 // bookmarks globals in `baton run`. They hold only what passed the import's site filter, and they never
-// touch the agent Chrome's own files, which Chrome may hold locked while it runs. undecryptableCookies is
-// the exception: it only reads the agent's Cookies, and its callers expect it to fail while Chrome writes.
+// touch the agent Chrome's own files, which Chrome may hold locked while it runs. undecryptableCookieHosts
+// is the exception: it only reads the agent's Cookies, and its callers expect it to fail while Chrome writes.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -22,18 +22,22 @@ export const UNDECRYPTABLE_COOKIE = "length(encrypted_value) > 0 AND hex(substr(
 /** @param {number} n */
 export const cookieCount = (n) => `${n} ${n === 1 ? "cookie" : "cookies"}`;
 
-/**
- * How many cookies in the agent profile's `Cookies` the agent Chrome will delete; 0 when it has no cookies
- * yet. Throws for a file that is not a database, which Chrome replaces with an empty one.
- * @param {string} cookiesFile
- */
+/** @param {string} cookiesFile */
 export async function undecryptableCookies(cookiesFile) {
-  if (!fs.existsSync(cookiesFile)) return 0;
+  return (await undecryptableCookieHosts(cookiesFile)).length;
+}
+
+/**
+ * Throws for a file that is not a database, which Chrome replaces with an empty one.
+ * @param {string} cookiesFile @returns {Promise<string[]>}
+ */
+export async function undecryptableCookieHosts(cookiesFile) {
+  if (!fs.existsSync(cookiesFile)) return [];
   const { DatabaseSync } = await loadSqlite();
   const db = new DatabaseSync(cookiesFile, { readOnly: true });
   try {
-    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'cookies'").get()) return 0;
-    return Number(/** @type {any} */ (db.prepare(`SELECT count(*) AS n FROM cookies WHERE ${UNDECRYPTABLE_COOKIE}`).get()).n);
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'cookies'").get()) return [];
+    return db.prepare(`SELECT host_key FROM cookies WHERE ${UNDECRYPTABLE_COOKIE}`).all().map((r) => String(r.host_key));
   } finally {
     db.close();
   }

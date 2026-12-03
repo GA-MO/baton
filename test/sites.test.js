@@ -18,8 +18,8 @@ test("hosts group by registrable domain, including two-label suffixes, and looka
     "trello.com.evil.net": "evil.net",
     "eviltrello.com": "eviltrello.com",
     "mybank.co.th": "mybank.co.th",
-    "www.ktb.co.th": "ktb.co.th",
-    "a.b.ktb.co.th": "ktb.co.th",
+    "www.example.co.th": "example.co.th",
+    "a.b.example.co.th": "example.co.th",
     "co.th": "co.th",
     "evilco.th": "evilco.th",
     "co.th.evil.net": "evil.net",
@@ -54,7 +54,7 @@ function writeVisits(file, pages) {
 const PAGES = /** @type {[string, number[]][]} */ ([
   ["https://api.trello.com/1/cards", [0.5]],
   ["https://trello.com/b/1", [1, 2, 3]],
-  ["https://www.ktb.co.th/th/personal", [4, 5]],
+  ["https://www.example.co.th/th/personal", [4, 5]],
   ["https://mybank.co.th/login", [10]],
   ["https://trello.com.evil.net/phish", [1, 1, 1, 1, 1]],
   ["https://evilco.th/", [2]],
@@ -80,7 +80,7 @@ test("sites counts visits per domain in the window, newest visit first among tie
         [
           ["evil.net", 5],
           ["trello.com", 4],
-          ["ktb.co.th", 2],
+          ["example.co.th", 2],
           ["evilco.th", 1],
           ["localhost", 1],
           ["mybank.co.th", 1],
@@ -119,7 +119,7 @@ test("sites reads a History that the user's Chrome holds locked mid-write, and s
         [
           ["evil.net", 5],
           ["trello.com", 4],
-          ["ktb.co.th", 2],
+          ["example.co.th", 2],
           ["evilco.th", 1],
           ["localhost", 1],
           ["mybank.co.th", 1],
@@ -147,7 +147,7 @@ test("sites and profiles answer --json from the CLI", () => {
     assert.equal(sites.status, 0, sites.stderr);
     const body = sites.json();
     assert.deepEqual(body.map((/** @type {any} */ x) => Object.keys(x)), [["domain", "visits", "lastVisit"], ["domain", "visits", "lastVisit"], ["domain", "visits", "lastVisit"]]);
-    assert.deepEqual(body.map((/** @type {any} */ x) => x.domain), ["evil.net", "trello.com", "ktb.co.th"]);
+    assert.deepEqual(body.map((/** @type {any} */ x) => x.domain), ["evil.net", "trello.com", "example.co.th"]);
 
     const profiles = baton(["profiles", "--chrome-dir", s.chromeDir, "--json"]);
     assert.deepEqual(profiles.json(), [

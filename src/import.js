@@ -24,12 +24,14 @@ export class ImportError extends BatonError {
 
 export const DEFAULT_CHROME_DIR = path.join(os.homedir(), "Library", "Application Support", "Google", "Chrome");
 
+export const DOMAIN = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
+
 /** @param {string} csv @returns {Domain[]} */
 export function parseDomains(csv) {
   const domains = csv.split(",").map((d) => d.trim().toLowerCase().replace(/^\.+/, "")).filter(Boolean);
   if (domains.length === 0) throw new ImportError("name at least one domain, e.g. --only trello.com,atlassian.com");
   for (const d of domains) {
-    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d))
+    if (!DOMAIN.test(d))
       throw new ImportError(`"${d}" is not a domain; use plain names like trello.com (no wildcards, schemes, paths or ports)`);
   }
   return /** @type {Domain[]} */ ([...new Set(domains)]);
