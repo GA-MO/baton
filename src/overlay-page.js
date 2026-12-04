@@ -101,10 +101,11 @@ function overlayMain(config) {
   .root { position: fixed; inset: 0; pointer-events: none; z-index: 2147483647; contain: layout style;
     font: 500 12px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; -webkit-font-smoothing: antialiased;
     --fore: #f5f3f0; --mut: #a6a096; --faint: #938d83; --line: #3a3731; --live: #f0b45c; --danger: #ff9096; --ink: #0d0c0a;
-    --glass: rgb(20 18 22 / 0.92); --ease: cubic-bezier(0.32, 0.72, 0, 1);
+    --glass: rgb(20 18 22 / 0.92); --ease: cubic-bezier(0.32, 0.72, 0, 1); --mark: 240 180 92; --mark-deep: 240 180 92;
     --pearl: linear-gradient(90deg, #bcc0ca -1.05%, #feeae1 41.74%, #c0cef2 102.46%);
     --pearl-hover: linear-gradient(90deg, #cbcfd8 -1.05%, #fff4ee 41.74%, #cfdaf7 102.46%);
     --aura: conic-gradient(#f0b45c, #fff1d9, #b8b2a8, #f0b45c); }
+  .root:has(> .halo[data-tone="light"]) { --mark: 224 145 42; --mark-deep: 201 120 26; }
   :host([data-shot]) .root { visibility: hidden; }
   * { box-sizing: border-box; margin: 0; }
 
@@ -133,6 +134,9 @@ function overlayMain(config) {
   .halo[data-tone="light"] .hair { box-shadow: inset 0 0 0 1.5px rgb(13 12 10 / 0.75), inset 0 0 0 4px rgb(255 255 255 / 0.95); }
   .root[data-mode="user"] .hair { opacity: 1; }
   @keyframes halo-turn { to { --baton-halo-a: 360deg; } }
+  .halo canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .halo.gl .vol, .halo.gl .lit { display: none; }
+  @starting-style { .root[data-mode="agent"] .vol, .root[data-mode="agent"] .lit { opacity: 0; } }
 
   .dock { position: fixed; z-index: 1; left: 50%; bottom: 10px; translate: -50% 0; display: flex; flex-direction: column-reverse; align-items: center; gap: 6px;
     opacity: 0; transition: opacity 0.26s var(--ease); }
@@ -183,10 +187,11 @@ function overlayMain(config) {
   .cursor { position: fixed; z-index: 2; left: 0; top: 0; opacity: 0; translate: var(--cx, 50vw) var(--cy, 100vh);
     transition: translate 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.3s; filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.35)); }
   .cursor.on { opacity: 1; }
+  .cursor path { fill: rgb(var(--mark)); }
   .cursor, .ring { display: none; }
   .root.pointing .cursor, .root.pointing .ring { display: block; }
   .ring { position: fixed; z-index: 2; left: 0; top: 0; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; opacity: 0;
-    border: 2.5px solid var(--live); background: rgb(240 180 92 / 0.16); box-shadow: 0 0 14px rgb(240 180 92 / 0.55); translate: var(--cx, 0) var(--cy, 0); }
+    border: 2.5px solid rgb(var(--mark-deep)); background: rgb(var(--mark) / 0.16); box-shadow: 0 0 14px rgb(var(--mark) / 0.55); translate: var(--cx, 0) var(--cy, 0); }
   .ring.go { animation: ripple 0.45s cubic-bezier(0.2, 0.8, 0.2, 1); }
   @keyframes ripple { from { opacity: 0.95; scale: 0.4; } to { opacity: 0; scale: 1.7; } }
 
@@ -195,7 +200,7 @@ function overlayMain(config) {
   .root.stepping .outline, .root.stepping .tag { opacity: 1; }
   .root.stepping.tucked .outline { opacity: 0; }
   .root.running .outline, .root.running .tag, .root.snap .outline, .root.snap .tag { transition: none; }
-  .outline { border: 1.5px dashed rgb(240 180 92 / 0.95); border-radius: 8px; box-shadow: 0 0 0 3px rgb(240 180 92 / 0.12), 0 0 18px rgb(240 180 92 / 0.18); }
+  .outline { border: 1.5px dashed rgb(var(--mark-deep) / 0.95); border-radius: 8px; box-shadow: 0 0 0 3px rgb(var(--mark) / 0.12), 0 0 18px rgb(var(--mark) / 0.18); }
   .tag { -webkit-backdrop-filter: blur(16px) saturate(140%); backdrop-filter: blur(16px) saturate(140%); height: 28px; display: flex; align-items: center; gap: 7px; padding: 0 11px 0 8px; border-radius: 999px; white-space: nowrap;
     background: var(--glass); color: var(--fore); box-shadow: 0 10px 26px -12px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.1), inset 0 1px 1px rgb(255 255 255 / 0.08); }
   .tag .orb { width: 14px; height: 14px; padding: 1.5px; }
@@ -248,7 +253,7 @@ function overlayMain(config) {
       CSS.registerProperty({ name: "--baton-halo-a", syntax: "<angle>", inherits: true, initialValue: "0deg" });
     } catch {}
     const root = el("div", "root");
-    const halo = el("div", "halo", [el("div", "vol", [el("div", "sweep glow"), el("div", "sweep rim")]), el("div", "lit"), el("div", "hair")]);
+    const halo = el("div", "halo gl", [el("div", "vol", [el("div", "sweep glow"), el("div", "sweep rim")]), el("div", "lit"), el("div", "hair")]);
     const probe = /** @type {CanvasRenderingContext2D} */ (Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true }));
     const readTone = () => {
       for (const e of [document.body, document.documentElement]) {
@@ -281,7 +286,7 @@ function overlayMain(config) {
     panel.hidden = true;
     const dock = el("div", "dock entering", [bar, panel]);
     const cursor = el("div", "cursor", [
-      svg("0 0 18 20", [["path", { d: "M1.5 1.5 16 9.2l-6.4 1.6-3.1 6.4z", fill: "#F0B45C", stroke: "#2A1A05", "stroke-width": "1.3", "stroke-linejoin": "round" }]], 18, 20),
+      svg("0 0 18 20", [["path", { d: "M1.5 1.5 16 9.2l-6.4 1.6-3.1 6.4z", stroke: "#2A1A05", "stroke-width": "1.3", "stroke-linejoin": "round" }]], 18, 20),
     ]);
     const ring = el("div", "ring");
     root.append(halo, dock);
@@ -342,6 +347,7 @@ function overlayMain(config) {
       syncTone();
       syncStep();
       if (syncCard()) placeTag();
+      aimRim();
     };
     let placeTimer = 0;
     const placeSoon = (/** @type {number} */ ms) => {
@@ -586,7 +592,9 @@ function overlayMain(config) {
       return true;
     };
     const restep = () => {
+      syncTone();
       syncStep();
+      aimRim();
       if (syncCard()) {
         placeTag();
         checkFocus();
@@ -615,8 +623,208 @@ function overlayMain(config) {
           placeTag();
           checkFocus();
         }
+        aimRim();
       });
     };
+
+    const RIM_VS = `#version 300 es
+void main() { vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
+    const RIM_FS = `#version 300 es
+precision highp float;
+uniform vec2 uRes;
+uniform float uPx;
+uniform float uTime;
+uniform float uActive;
+uniform vec3 uFocus;
+uniform float uDark;
+out vec4 outColor;
+float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
+}
+float fbm(vec2 p) {
+  float v = 0.0, a = 0.5;
+  for (int i = 0; i < 5; i++) { v += a * noise(p); p = p * 2.03 + 17.1; a *= 0.5; }
+  return v;
+}
+void main() {
+  vec2 R = uRes, p = gl_FragCoord.xy;
+  float px = uPx;
+  vec2 q = abs(p - R * 0.5) - R * 0.5 + 12.0 * px;
+  float e = max(12.0 * px - length(max(q, 0.0)) - min(max(q.x, q.y), 0.0), 0.0) / mix(0.25, 1.0, uActive);
+  float prox = uFocus.z * exp(-length(p - uFocus.xy) / (230.0 * px));
+  if (e > 7.0 * (17.0 + 58.0 * prox) * px) { outColor = vec4(0.0); return; }
+  vec2 c = (p - R * 0.5) / (R * 0.5);
+  float a = atan(c.y, c.x) - uTime * 0.06;
+  float n = fbm(vec2(cos(a), sin(a)) * (R.x + R.y) / (35.0 * px * 6.28318530718) + uTime * 0.05);
+  float g = exp(-e / ((5.0 + 12.0 * n + 58.0 * prox) * px));
+  float hair = exp(-e / (1.4 * px));
+  vec3 base = mix(vec3(0.878, 0.569, 0.165), vec3(0.941, 0.706, 0.361), uDark);
+  vec3 core = mix(vec3(0.788, 0.471, 0.102), vec3(1.0, 0.95, 0.84), uDark);
+  float alpha = clamp((g * (0.32 + 0.5 * prox) + hair * (0.45 + 0.4 * prox)) * uActive, 0.0, 1.0);
+  alpha *= step(0.006, alpha);
+  outColor = vec4(mix(base, core, prox * smoothstep(0.5, 1.0, g)) * alpha, alpha);
+}`;
+    /** @typedef {Record<string, WebGLUniformLocation | null>} RimUniforms */
+    /** @typedef {{ canvas: HTMLCanvasElement, gl: WebGL2RenderingContext, u: RimUniforms | null, sizes: ResizeObserver, w: number, h: number }} Rim */
+    /** @type {Rim | null} */
+    let rim = null;
+    let rimState = /** @type {"ready" | "lost" | "unsupported"} */ ("ready");
+    let rimFrame = 0;
+    let rimWait = 0;
+    let rimLast = 0;
+    const RIM_FADE_S = 0.5;
+    const RIM_SETTLED_FRAME_MS = 40;
+    const RIM_MAX_DPR = 1;
+    const smoothstep = (/** @type {number} */ t) => t * t * (3 - 2 * t);
+    const glow = { active: 0, clock: 0, dark: 0, x: 0, y: 0, vx: 0, vy: 0, swell: 0 };
+    const aim = { x: 0, y: 0, swell: 0 };
+    /** @param {WebGL2RenderingContext} gl */
+    const linkRim = (gl) => {
+      const prog = gl.createProgram();
+      for (const [type, src] of /** @type {const} */ ([[gl.VERTEX_SHADER, RIM_VS], [gl.FRAGMENT_SHADER, RIM_FS]])) {
+        const s = gl.createShader(type);
+        if (!s) return null;
+        gl.shaderSource(s, src);
+        gl.compileShader(s);
+        gl.attachShader(prog, s);
+      }
+      gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
+      gl.useProgram(prog);
+      gl.bindVertexArray(gl.createVertexArray());
+      return Object.fromEntries(["uRes", "uPx", "uTime", "uActive", "uFocus", "uDark"].map((k) => [k, gl.getUniformLocation(prog, k)]));
+    };
+    const showCssHalo = (/** @type {boolean} */ on) => halo.classList.toggle("gl", !on);
+    const openRim = () => {
+      const canvas = /** @type {HTMLCanvasElement} */ (el("canvas"));
+      const gl = canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: "low-power", failIfMajorPerformanceCaveat: true });
+      const u = gl && !gl.isContextLost() ? linkRim(gl) : null;
+      if (!gl || !u) {
+        gl?.getExtension("WEBGL_lose_context")?.loseContext();
+        rimState = "unsupported";
+        showCssHalo(true);
+        return null;
+      }
+      canvas.addEventListener("webglcontextlost", (e) => {
+        if (rim?.canvas !== canvas) return;
+        e.preventDefault();
+        rimState = "lost";
+        showCssHalo(true);
+      });
+      canvas.addEventListener("webglcontextrestored", () => {
+        if (rim?.canvas !== canvas || !(rim.u = linkRim(gl))) return;
+        rimState = "ready";
+        glow.active = view?.mode === "agent" ? 1 : 0;
+        showCssHalo(false);
+        kickRim();
+      });
+      halo.prepend(canvas);
+      const box = canvas.getBoundingClientRect();
+      /** @type {Rim} */
+      const made = { canvas, gl, u, w: box.width, h: box.height, sizes: new ResizeObserver(([entry]) => {
+        made.w = entry.contentRect.width;
+        made.h = entry.contentRect.height;
+        kickRim();
+      }) };
+      made.sizes.observe(canvas);
+      glow.dark = halo.dataset.tone === "dark" ? 1 : 0;
+      return made;
+    };
+    const closeRim = () => {
+      cancelAnimationFrame(rimFrame);
+      clearTimeout(rimWait);
+      rimFrame = rimWait = 0;
+      glow.active = view?.mode === "agent" ? glow.active : 0;
+      if (!rim) return;
+      const { canvas, gl, sizes } = rim;
+      rim = null;
+      sizes.disconnect();
+      canvas.remove();
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+      if (rimState === "lost") {
+        rimState = "ready";
+        showCssHalo(false);
+      }
+    };
+    /** @param {Rim} r @param {RimUniforms} u */
+    const drawRim = ({ canvas, gl, w: cssW, h: cssH }, u) => {
+      const scale = Math.min(devicePixelRatio || 1, RIM_MAX_DPR);
+      const w = Math.max(1, Math.round(cssW * scale));
+      const h = Math.max(1, Math.round(cssH * scale));
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+      const px = w / Math.max(cssW, 1);
+      gl.viewport(0, 0, w, h);
+      gl.uniform2f(u.uRes, w, h);
+      gl.uniform1f(u.uPx, px);
+      gl.uniform1f(u.uTime, glow.clock);
+      gl.uniform1f(u.uActive, smoothstep(glow.active));
+      gl.uniform3f(u.uFocus, glow.x * px, (cssH - glow.y) * px, glow.swell);
+      gl.uniform1f(u.uDark, glow.dark);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
+    /** @param {number} now */
+    const tickRim = (now) => {
+      rimFrame = 0;
+      if (rimState !== "ready" || document.hidden) return;
+      const want = view?.mode === "agent" ? 1 : 0;
+      const dark = halo.dataset.tone === "dark" ? 1 : 0;
+      const still = reduced.matches;
+      const dt = rimLast && !still ? Math.min((now - rimLast) / 1000, 0.05) : 0;
+      rimLast = now;
+      if (still) Object.assign(glow, { active: want, dark, x: aim.x, y: aim.y, vx: 0, vy: 0, swell: aim.swell });
+      else {
+        const ease = (/** @type {number} */ rate) => 1 - Math.exp(-dt * rate);
+        glow.active += Math.max(-dt / RIM_FADE_S, Math.min(dt / RIM_FADE_S, want - glow.active));
+        glow.dark += (dark - glow.dark) * ease(6);
+        if (glow.swell < 0.01 && aim.swell > 0) Object.assign(glow, { x: aim.x, y: aim.y, vx: 0, vy: 0 });
+        else if (aim.swell > 0) {
+          glow.vx += (64 * (aim.x - glow.x) - 16 * glow.vx) * dt;
+          glow.vy += (64 * (aim.y - glow.y) - 16 * glow.vy) * dt;
+          glow.x += glow.vx * dt;
+          glow.y += glow.vy * dt;
+        }
+        glow.swell += (aim.swell - glow.swell) * ease(5);
+        glow.clock += dt;
+      }
+      if (want === 0 && glow.active === 0) return closeRim();
+      rim ??= openRim();
+      if (!rim?.u) return;
+      drawRim(rim, rim.u);
+      if (still) return;
+      const settled = glow.active === want && Math.abs(aim.swell - glow.swell) < 0.002 && Math.hypot(aim.x - glow.x, aim.y - glow.y) < 0.5 && Math.abs(dark - glow.dark) < 0.002;
+      if (settled) rimWait = window.setTimeout(() => ((rimWait = 0), (rimFrame = requestAnimationFrame(tickRim))), RIM_SETTLED_FRAME_MS);
+      else rimFrame = requestAnimationFrame(tickRim);
+    };
+    const kickRim = () => {
+      if (!rim && view?.mode !== "agent") glow.active = 0;
+      if (rimFrame || rimState !== "ready" || document.hidden || (!rim && view?.mode !== "agent")) return;
+      if (rimWait) clearTimeout(rimWait);
+      else rimLast = 0;
+      rimWait = 0;
+      rimFrame = requestAnimationFrame(tickRim);
+    };
+    const aimRim = () => {
+      let at = null;
+      if (stepEl && view?.mode === "agent" && shownStep()) {
+        const r = stepEl.getBoundingClientRect();
+        if (r.width > 0 || r.height > 0) at = [r.left + r.width / 2, r.top + r.height / 2];
+      }
+      if (!at) {
+        const [x, y] = (host.getAttribute(config.attrs.point) ?? "").split(" ").map(Number);
+        if (Number.isFinite(x) && Number.isFinite(y)) at = [x, y];
+      }
+      const moved = at ? aim.swell !== 1 || aim.x !== at[0] || aim.y !== at[1] : aim.swell !== 0;
+      aim.swell = at ? 1 : 0;
+      if (at) [aim.x, aim.y] = at;
+      if (moved || !rimWait) kickRim();
+    };
+    reduced.addEventListener("change", kickRim);
+    document.addEventListener("visibilitychange", () => (document.hidden ? closeRim() : kickRim()));
 
     /** @param {number} from @param {HTMLElement} ghost */
     const easeBarWidthFrom = (from, ghost) => {
@@ -652,6 +860,7 @@ function overlayMain(config) {
         const value = host.getAttribute(name);
         clearTimeout(expiry.get(name));
         if (name === config.attrs.run) holdStill();
+        if (name === config.attrs.point) aimRim();
         if (name === config.attrs.step && value === null) {
           stepEl = null;
           restep();
@@ -724,6 +933,7 @@ function overlayMain(config) {
     }
     function teardown() {
       view = null;
+      closeRim();
       reattachHost.disconnect();
       changes.disconnect();
       watching = false;

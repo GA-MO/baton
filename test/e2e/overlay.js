@@ -3,10 +3,11 @@
 // (example.com, github.com with its strict CSP, an SPA) after navigations and reloads; Take over,
 // Return to agent and Stop on its bar do what `baton space <id>` does, with no `baton run` attached;
 // the agent's screenshot and snapshot leave it out; the agent's clicks pass through it as trusted
-// clicks, even on a control under the bar; the halo turns round the edge while the agent drives, its
-// clicks included, and holds still while the person drives; the cursor setting draws the pointer and
-// its ring; reduced motion stops the halo's and the pointer's motion; and the agent Chrome never takes
-// the front.
+// clicks, even on a control under the bar; the edge light flows while the agent drives, its clicks
+// included, swells on the side of the element the agent works on, falls back to the CSS halo while its
+// WebGL context is lost, and holds still while the person drives; the cursor setting draws the pointer
+// and its ring; reduced motion stops the halo's and the pointer's motion; and the agent Chrome never
+// takes the front.
 // The person is played over the page's own CDP endpoint with trusted mouse events.
 // Prints one JSON line per check, writes stills to OUT (default <home>/../overlay-e2e), exits 1 if any fails.
 //   BATON_HOME=<scratch dir> BATON_PORT=9571 node test/e2e/overlay.js
@@ -52,6 +53,7 @@ const space = (/** @type {number} */ id) => baton(env, "status").spaces.find((/*
 
 const EDGE_PX = 8;
 const RASTER_NOISE = 16;
+const FLOW_STEP = 4;
 
 /** @param {string} b64 */
 function pngPixels(b64) {
@@ -232,8 +234,8 @@ async function person(targetId) {
       off();
       return n;
     },
-    /** @param {number} n @param {number} ms */
-    async edgeChanges(n, ms) {
+    /** @param {number} n @param {number} ms @param {number} [step] */
+    async edgeChanges(n, ms, step = RASTER_NOISE) {
       const { cssVisualViewport: vp } = await send("Page.getLayoutMetrics");
       const [x, y, w, h] = [vp.pageX, vp.pageY, vp.clientWidth, vp.clientHeight];
       const strips = [{ x, y, width: w, height: EDGE_PX }, { x, y: y + h - EDGE_PX, width: w, height: EDGE_PX }, { x, y, width: EDGE_PX, height: h }, { x: x + w - EDGE_PX, y, width: EDGE_PX, height: h }];
@@ -242,7 +244,7 @@ async function person(targetId) {
         for (const clip of strips) px.push(pngPixels((await send("Page.captureScreenshot", { format: "png", clip: { ...clip, scale: 1 } })).data));
         return px;
       };
-      const differ = (/** @type {Uint8Array[]} */ a, /** @type {Uint8Array[]} */ b) => a.some((px, k) => px.some((v, j) => Math.abs(v - b[k][j]) > RASTER_NOISE));
+      const differ = (/** @type {Uint8Array[]} */ a, /** @type {Uint8Array[]} */ b, noise = RASTER_NOISE) => a.some((px, k) => px.some((v, j) => Math.abs(v - b[k][j]) > noise));
       await send("Runtime.evaluate", { expression: `for (const e of document.getElementsByTagName("baton-overlay")) e.setAttribute("data-shot", "1")` });
       const bare = await edges();
       await send("Runtime.evaluate", { expression: `for (const e of document.getElementsByTagName("baton-overlay")) e.removeAttribute("data-shot")` });
@@ -254,10 +256,31 @@ async function person(targetId) {
         if (i) await sleep(ms);
         const now = await edges();
         drawn &&= differ(now, bare);
-        if (last.length && differ(now, last)) changes++;
+        if (last.length && differ(now, last, step)) changes++;
         last = now;
       }
       return { changes, drawn };
+    },
+    /** @param {{ x: number, y: number, width: number, height: number }} clip */
+    async litDelta(clip) {
+      const grab = async () => pngPixels((await send("Page.captureScreenshot", { format: "png", clip: { ...clip, scale: 1 } })).data);
+      await send("Runtime.evaluate", { expression: `for (const e of document.getElementsByTagName("baton-overlay")) e.setAttribute("data-shot", "1")` });
+      const bare = await grab();
+      await send("Runtime.evaluate", { expression: `for (const e of document.getElementsByTagName("baton-overlay")) e.removeAttribute("data-shot")` });
+      const lit = await grab();
+      return lit.reduce((sum, v, j) => sum + Math.abs(v - bare[j]), 0) / lit.length;
+    },
+    async haloClass() {
+      const nodes = await tree();
+      const cls = (/** @type {any} */ n) => n.attributes?.[(n.attributes ?? []).indexOf("class") + 1] ?? "";
+      return cls(nodes.find((n) => /^halo\b/.test(cls(n))));
+    },
+    /** @param {string} fn */
+    async onRimCanvas(fn) {
+      const canvas = (await tree()).find((n) => n.nodeName === "CANVAS");
+      if (!canvas) return "no canvas";
+      const { object } = await send("DOM.resolveNode", { backendNodeId: canvas.backendNodeId });
+      return (await send("Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration: fn, returnByValue: true })).result.value;
     },
     /** Whether a run holds the page, waiting up to `ms` for it to be `want`. @param {number} [ms] @param {boolean} [want] */
     async runHolds(ms = 5000, want = true) {
@@ -284,6 +307,21 @@ async function person(targetId) {
         out.push(computedStyle.find((/** @type {any} */ s) => s.name === prop)?.value);
       }
       return out;
+    },
+    async marks() {
+      await send("DOM.enable");
+      await send("CSS.enable");
+      const nodes = await tree();
+      const cls = (/** @type {any} */ n) => n.attributes?.[(n.attributes ?? []).indexOf("class") + 1] ?? "";
+      const color = async (/** @type {any} */ n, /** @type {string} */ prop) =>
+        (await send("CSS.getComputedStyleForNode", { nodeId: n.nodeId })).computedStyle.find((/** @type {any} */ s) => s.name === prop)?.value;
+      const pointer = nodes.find((n) => /^cursor\b/.test(cls(n)));
+      const drawing = nodes.find((n) => n.parentId === pointer.nodeId);
+      return {
+        outline: await color(nodes.find((n) => cls(n) === "outline"), "border-top-color"),
+        ring: await color(nodes.find((n) => /^ring\b/.test(cls(n))), "border-top-color"),
+        cursor: await color(nodes.find((n) => n.parentId === drawing.nodeId), "fill"),
+      };
     },
     close: () => cdp.close(),
   };
@@ -336,21 +374,22 @@ try {
 
   const gh = agent(id, `await p.goto("https://github.com/alibaba/page-agent"); out.snap = await p.snapshot(); out.console = await p.console({ level: "error" });`);
   check("k5 github renders and its scripts run with the overlay on", gh.code === 0 && /link "Issues/.test(gh.json?.snap ?? "") && !/Content Security Policy.*(baton|overlay)/i.test(JSON.stringify(gh.json?.console ?? "")), { errors: gh.json?.console });
-  const { changes: idle, drawn: idleDrawn } = await human.edgeChanges(8, 150);
+  const { changes: idle, drawn: idleDrawn } = await human.edgeChanges(8, 300, FLOW_STEP);
   await human.runHolds(5000, false);
   const clicking = agentLater(id, `for (let i = 0; i < 25; i++) await p.click("loc=role:heading[name='About']");`);
   await human.runHolds();
-  const { changes: whileClicking, drawn: clickDrawn } = await human.edgeChanges(8, 150);
+  const { changes: whileClicking, drawn: clickDrawn } = await human.edgeChanges(8, 300, FLOW_STEP);
   const stillClicking = await human.runHolds(0);
   const clicked6 = /** @type {{ code: number, err: string }} */ (await clicking);
   const aboutTag = /** @type {any} */ (await human.tag());
   check("a tag without a label names the element as a person reads it, never its selector", aboutTag.shown && aboutTag.text === "Clicking “About” heading" && !/loc=|role:|\[|#|>>/.test(aboutTag.text), { text: aboutTag.text });
-  check("halo turns while the agent drives on github.com, and while it clicks", idle === 7 && whileClicking === 7 && idleDrawn && clickDrawn && stillClicking && clicked6.code === 0, { idle, whileClicking, idleDrawn, clickDrawn, stillClicking, err: clicked6.err, still: await human.still("halo-agent-github") });
+  check("edge light flows while the agent drives on github.com, and while it clicks", idle === 7 && whileClicking === 7 && idleDrawn && clickDrawn && stillClicking && clicked6.code === 0, { idle, whileClicking, idleDrawn, clickDrawn, stillClicking, err: clicked6.err, still: await human.still("halo-agent-github") });
   baton(env, "space", String(id), "takeover");
   await waitBar((x) => x.label === "You're driving");
   await sleep(600);
   const { changes: held, drawn: heldDrawn } = await human.edgeChanges(6, 200);
-  check("halo holds still while the person drives", held === 0 && heldDrawn, { held, heldDrawn, still: await human.still("halo-user-github") });
+  const released = await human.onRimCanvas("function () { return 'still here'; }");
+  check("halo holds still while the person drives, and the rim has given its canvas and context back", held === 0 && heldDrawn && released === "no canvas", { held, heldDrawn, released, still: await human.still("halo-user-github") });
   baton(env, "space", String(id), "release");
   await waitBar((x) => x.label === "Agent driving");
   await human.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
@@ -358,6 +397,28 @@ try {
   const { changes: reducedFrames, drawn: reducedDrawn } = await human.edgeChanges(6, 200);
   await human.send("Emulation.setEmulatedMedia", { features: [] });
   check("prefers-reduced-motion holds the halo still while the agent drives", reducedFrames === 0 && reducedDrawn, { reducedFrames, reducedDrawn });
+
+  const CORNERS = `await p.goto("about:blank"); await p.evaluate(() => { document.body.innerHTML = '<button id="ne" style="position:fixed;right:16px;top:16px">Cart</button><button id="sw" style="position:fixed;left:16px;bottom:16px">Back</button>'; });`;
+  const { cssVisualViewport: vv } = await human.send("Page.getLayoutMetrics");
+  const ne = { x: vv.clientWidth - 240, y: 0, width: 240, height: 48 };
+  const sw = { x: 0, y: vv.clientHeight - 48, width: 240, height: 48 };
+  const toNe = agent(id, `${CORNERS} await p.click("#ne"); out.ok = true;`);
+  await sleep(1200);
+  const atNe = { ne: await human.litDelta(ne), sw: await human.litDelta(sw), still: await human.still("rim-swell-top-right") };
+  const toSw = agent(id, `await p.click("#sw"); out.ok = true;`);
+  await sleep(1200);
+  const atSw = { ne: await human.litDelta(ne), sw: await human.litDelta(sw), still: await human.still("rim-swell-bottom-left") };
+  check("the rim swells on the side of the element the agent clicks, and follows it to the next", toNe.code === 0 && toSw.code === 0 && atNe.ne > 2 * atNe.sw && atSw.sw > 2 * atSw.ne, { atNe, atSw });
+
+  const lost = await human.onRimCanvas("function () { const gl = this.getContext('webgl2'); (window.__batonLose = gl.getExtension('WEBGL_lose_context')).loseContext(); return gl.isContextLost(); }");
+  await sleep(600);
+  const lostHalo = await human.haloClass();
+  const { changes: lostFrames, drawn: lostDrawn } = await human.edgeChanges(4, 300);
+  const lostStill = await human.still("rim-context-lost");
+  const restoredCall = await human.onRimCanvas("function () { window.__batonLose.restoreContext(); return true; }");
+  await sleep(600);
+  const restored = await human.haloClass();
+  check("with its WebGL context lost the CSS halo turns instead, and the rim comes back on restore", lost === true && !/\bgl\b/.test(lostHalo) && lostDrawn && lostFrames === 3 && restoredCall === true && /\bgl\b/.test(restored), { lost, lostHalo, lostFrames, lostDrawn, restored, still: lostStill });
 
   const shotFile = path.join(OUT, "d3-agent-screenshot.png");
   const shot = agent(id, `await p.goto("https://example.com"); out.snap = await p.snapshot({ scope: "full_page" }); await p.screenshot({ path: ${JSON.stringify(shotFile)} });`);
@@ -579,6 +640,21 @@ try {
   check("d4 the cursor is off by default and shows with baton overlay --cursor on", before.cursor === false && off.code === 0 && offShown.every((v) => v === "0") && clicked.code === 0 && onShown.every((v) => v === "1"), {
     off: offShown, on: onShown, frames, dir: path.join(OUT, "d4-cursor"),
   });
+
+  baton(env, "overlay", "--cursor", "on");
+  /** @param {string} bg */
+  const marksOn = async (bg) => {
+    const r = agent(id, `await p.evaluate((bg) => { document.body.style.background = bg; }, ${JSON.stringify(bg)}); await p.click("#save"); out.ok = true;`);
+    await sleep(200);
+    return { code: r.code, err: r.err, ...(await human.marks()), still: await human.still(`marks-on-${bg.slice(1)}`) };
+  };
+  const onLight = await marksOn("#ffffff");
+  const onDark = await marksOn("#121212");
+  await human.send("Runtime.evaluate", { expression: `document.body.style.background = ""` });
+  baton(env, "overlay", "--cursor", "off");
+  check("the step's outline, the ring and the pointer take the rim's light-page amber (#c9781a, #e0912a) on a white page, and its dark-page amber (#f0b45c) once the page goes dark under the agent", onLight.code === 0 && onDark.code === 0
+    && onLight.outline === "rgba(201, 120, 26, 0.95)" && onLight.ring === "rgb(201, 120, 26)" && onLight.cursor === "rgb(224, 145, 42)"
+    && onDark.outline === "rgba(240, 180, 92, 0.95)" && onDark.ring === "rgb(240, 180, 92)" && onDark.cursor === "rgb(240, 180, 92)", { onLight, onDark });
 
   const motion = async () => ({
     halo: await human.style("vol", "transition-duration"),

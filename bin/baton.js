@@ -8,60 +8,31 @@ import { EXIT, BatonError, asBatonError, errorJson } from "../src/errors.js";
 import { VERSION, locate, markRunning } from "../src/install.js";
 import { batonHome, paths } from "../src/store.js";
 
-const USAGE = `baton: drive your own local Google Chrome from agent scripts
+async function loadViews() {
+  const [{ Term }, views, help] = await Promise.all([import("../src/ui.js"), import("../src/views.js"), import("../src/help.js")]);
+  return { out: new Term(process.stdout), err: new Term(process.stderr), v: { ...views, ...help } };
+}
 
-  baton run [-e '<code>'] [--timeout <ms>] [--files <dir>]
-                                           run a script (from -e, or stdin heredoc); --files runs it
-                                           with only the Baton API and keeps its files inside <dir>
-  baton mcp                                serve Baton to Claude Desktop and Cowork over MCP (stdio)
-  baton start | stop | status [--json]     manage the agent browser (run starts it on demand)
-  baton import --only <domain,...> [--from <Chrome profile dir>]
-                                           copy these sites' cookies, history, bookmarks, icons
-                                           and IndexedDB from your Chrome
-  baton import --all [--except <domain,...>] [--from <Chrome profile dir>]
-                                           copy every site's data, minus the excepted domains
-                                           (run imports yourself in Terminal; the browser must be stopped,
-                                           or pass --stop-browser to stop it first; --json for scripts)
-  baton profiles [--json]                  list your Chrome profile dirs and their names
-  baton sites [--from <dir>] [--days 90] [--limit 200] [--json]
-                                           the sites you visit most, grouped by domain
-  baton space <id> takeover | release | stop | show [--json]
-                                           take a task space from its agent, give it back, stop
-                                           the task for good, or bring its window forward
-  baton space <id> actions [--since <ISO time>] [--json]
-                                           what the agent did in a running space (no typed text)
-  baton space <id> preview [--width 960] [--json]
-                                           a JPEG of the space's latest page, without raising it
-  baton space <id> watch [--width 960] --json
-                                           follow a space: one JSON event per line (state, new
-                                           actions, previews) until it finishes or stdin closes
-  baton agents [--json]                    agents found on this Mac and whether they have Baton
-  baton setup [--agents claude-code,codex,cursor,grok,claude-desktop] [--cli] [--json]
-                                           link the baton skill into each coding agent and add the
-                                           Baton MCP server to Claude Desktop's config (default: every
-                                           agent found); with --cli, write ~/.local/bin/baton
-  baton doctor [--fix] [--json]            check Chrome, the baton command, PATH, each agent's link, the
-                                           port and access to your Chrome profiles; --fix repairs what
-                                           baton owns and checks again (exit 1 while a check fails)
-  baton update [--auto-check on|off]       install the newest baton and the Node.js it runs on, or
-                                           turn the daily update check on or off
-  baton overlay [--cursor on|off]          show the in-page overlay's setting, or turn on or off the
-                                           pointer that shows where the agent clicks (off by default)
-  baton --version                          print this baton's version
-  baton help
-
-Environment: BATON_HOME (default ~/Library/Application Support/Baton), BATON_PORT (default 9333),
-BATON_NOTIFY=off (no notification when a script waits for you in requestHelp).`;
-
+/** @template T @param {import("../src/ui.js").Board} board @param {Promise<T>} work */
+async function failRowOnError(board, work) {
+  try {
+    return await work;
+  } catch (e) {
+    board.fail("it", "").close();
+    throw e;
+  }
+}
 
 /** Errors go to stdout as `{ "error": { code, message } }` when the caller asked for JSON. */
 const JSON_OUTPUT = process.argv.includes("--json");
+const COMMAND = process.argv[2];
 
 /** @param {string[]} argv */
 async function main(argv) {
   const [command, ...rest] = argv;
   if (command === "--version" || command === "version") {
-    console.log(VERSION);
+    const { out, v } = await loadViews();
+    out.print(v.versionLines(out, VERSION));
     return 0;
   }
   const home = batonHome();
@@ -70,8 +41,12 @@ async function main(argv) {
   const install = locate();
   if (install.kind === "cli") markRunning(install.dir);
   if (install.kind === "cli" && command !== "update") {
-    const { checkInBackgroundWhenDue, noticeNewerVersion } = await import("../src/self-update.js");
-    if (!JSON_OUTPUT && command !== "mcp") noticeNewerVersion(install.dir);
+    const { checkInBackgroundWhenDue, newerRelease } = await import("../src/self-update.js");
+    const latest = !JSON_OUTPUT && command !== "mcp" ? newerRelease(install.dir) : null;
+    if (latest) {
+      const { err, v } = await loadViews();
+      err.print(v.noticeLines(err, latest, VERSION));
+    }
     checkInBackgroundWhenDue(install.dir);
   }
   switch (command) {
@@ -97,13 +72,18 @@ async function main(argv) {
       const { cdpPort, ensureRunning } = await import("../src/browser.js");
       const { ensureDirs } = await import("../src/store.js");
       ensureDirs(p);
-      const s = await ensureRunning(p, cdpPort());
-      console.log(`running pid=${s.pid} port=${s.port} home=${home}`);
+      const { out, v } = await loadViews();
+      const board = v.progress(out, VERSION, "start", "Agent Chrome", "starting…");
+      v.startDone(out, board, await failRowOnError(board, ensureRunning(p, cdpPort())), home);
       return 0;
     }
     case "stop": {
       const { stop } = await import("../src/browser.js");
-      console.log(await stop(p));
+      const { out, v } = await loadViews();
+      const board = v.progress(out, VERSION, "stop", "Agent Chrome", "stopping…");
+      const was = await failRowOnError(board, stop(p));
+      (was === "stopped" ? board.pass("it", "stopped") : board.skip("it", "was not running")).close();
+      out.print([""]);
       return 0;
     }
     case "status": {
@@ -115,12 +95,8 @@ async function main(argv) {
       const s = await status(p, cdpPort());
       if (values.json) console.log(JSON.stringify(s));
       else {
-        const b = s.browser;
-        const detail = b.state === "running" ? ` pid=${b.pid} port=${b.port} chromeRSS=${b.rssMB}MB` : "";
-        console.log(`${b.state}${detail} home=${home}`);
-        const hang = s.lastRenderHang;
-        if (hang) console.log("error" in hang ? `last render hang unknown: ${hang.error}` : `last render hang ${hang.at}: ${hang.file}`);
-        for (const sp of s.spaces) console.log(`  space ${sp.id} "${sp.name}" ${sp.state} [${sp.pages.map((pg) => pg.label).join(" ")}]`);
+        const { out, v } = await loadViews();
+        out.print(v.statusLines(out, VERSION, s));
       }
       return 0;
     }
@@ -141,7 +117,10 @@ async function main(argv) {
         if (values.since !== undefined && Number.isNaN(Date.parse(values.since))) return usage("--since must be a time such as 2026-10-15T09:30:00Z");
         const lines = spaceActions(p, Number(id), values.since === undefined ? undefined : new Date(values.since).toISOString());
         if (values.json) console.log(JSON.stringify(lines));
-        else for (const l of lines) console.log(`${l.t} ${l.page} ${l.action}${l.target ? ` ${l.target}` : ""} ${l.outcome}`);
+        else {
+          const { out, v } = await loadViews();
+          out.print(v.actionsLines(out, VERSION, lines));
+        }
         return 0;
       }
       if (name === "watch") {
@@ -162,12 +141,20 @@ async function main(argv) {
         const width = Number(values.width);
         if (!Number.isInteger(width) || width < 16 || width > 4096) return usage("--width must be a whole number of pixels from 16 to 4096");
         const shot = await spacePreview(p, cdpPort(), Number(id), width);
-        console.log(values.json ? JSON.stringify(shot) : `${shot.label} ${shot.url} ${shot.width}x${shot.height}${shot.cursor ? ` cursor ${shot.cursor.x},${shot.cursor.y}` : ""}`);
+        if (values.json) console.log(JSON.stringify(shot));
+        else {
+          const { out, v } = await loadViews();
+          out.print(v.previewLines(out, VERSION, shot));
+        }
         return 0;
       }
       const action = /** @type {import("../src/space.js").SpaceAction} */ (name);
       const r = await controlSpace(p, cdpPort(), Number(id), action);
-      console.log(values.json ? JSON.stringify(r) : `space ${r.id}: ${r.control ?? "agent"}${r.targetId ? ` (showing ${r.targetId})` : ""}`);
+      if (values.json) console.log(JSON.stringify(r));
+      else {
+        const { out, v } = await loadViews();
+        out.print(v.spaceLines(out, VERSION, action, r));
+      }
       return 0;
     }
     case "import": {
@@ -191,23 +178,23 @@ async function main(argv) {
       const filter = values.all
         ? { kind: "all", except: values.except ? parseDomains(values.except) : [] }
         : { kind: "only", domains: parseDomains(/** @type {string} */ (values.only)) };
-      if (values["stop-browser"]) {
-        const { stop } = await import("../src/browser.js");
-        await stop(p);
-      }
-      const r = await importProfile(p, { chromeDir, fromProfile: values.from, filter });
+      const ui = values.json ? null : await loadViews();
+      const board = ui ? ui.v.progress(ui.out, VERSION, "import", `Chrome profile "${values.from}"`, "copying…") : null;
+      const work = (async () => {
+        if (values["stop-browser"]) {
+          const { stop } = await import("../src/browser.js");
+          await stop(p);
+        }
+        return importProfile(p, { chromeDir, fromProfile: values.from, filter });
+      })();
+      const r = await (board ? failRowOnError(board, work) : work);
       const undecryptable = r.items.flatMap((i) => (i.status === "imported" && i.undecryptable ? [[i.name, i.undecryptable]] : []));
       if (values.json) {
         // An item the source profile lacks is null: nothing was imported and the agent's copy is unchanged.
         console.log(JSON.stringify({ items: Object.fromEntries(r.items.map((i) => [i.name, i.status === "imported" ? i.count : null])), ...(undecryptable.length ? { undecryptable: Object.fromEntries(undecryptable) } : {}) }));
         return 0;
       }
-      for (const [d, n] of r.perDomain) console.log(`${d}\t${n} cookies`);
-      console.log(filter.kind === "all" ? `from every site${filter.except.length ? ` except ${filter.except.join(", ")}` : ""}:` : "in total:");
-      for (const item of r.items) console.log(item.status === "imported" ? `  ${item.count} ${item.unit}` : `  ${item.unit}: not in this Chrome profile, left unchanged`);
-      for (const [, n] of undecryptable)
-        console.log(`  ${n} cookies left out: the agent Chrome cannot decrypt them. Chrome 158 and later encrypts cookies with another key in a profile outside Chrome's own folder; sign in to those sites in the agent browser instead`);
-      console.log(`into ${r.destination}`);
+      if (ui && board) ui.v.importDone(ui.out, board, r, filter);
       return 0;
     }
     case "profiles": {
@@ -215,7 +202,10 @@ async function main(argv) {
       const { DEFAULT_CHROME_DIR, listChromeProfiles } = await import("../src/import.js");
       const profiles = listChromeProfiles(values["chrome-dir"] ?? DEFAULT_CHROME_DIR);
       if (values.json) console.log(JSON.stringify(profiles));
-      else for (const prof of profiles) console.log(`${prof.dir}\t${prof.name}${prof.lastUsed ? "\t(last used)" : ""}`);
+      else {
+        const { out, v } = await loadViews();
+        out.print(v.profilesLines(out, VERSION, profiles));
+      }
       return 0;
     }
     case "sites": {
@@ -237,7 +227,10 @@ async function main(argv) {
       const { siteVisits } = await import("../src/sites.js");
       const sites = await siteVisits(values["chrome-dir"] ?? DEFAULT_CHROME_DIR, values.from, { days, limit });
       if (values.json) console.log(JSON.stringify(sites));
-      else for (const s of sites) console.log(`${s.domain}\t${s.visits}\t${s.lastVisit}`);
+      else {
+        const { out, v } = await loadViews();
+        out.print(v.sitesLines(out, VERSION, sites));
+      }
       return 0;
     }
     case "agents": {
@@ -246,11 +239,10 @@ async function main(argv) {
       const { listAgents } = await import("../src/setup.js");
       const agents = listAgents(values["home-dir"] ?? os.homedir(), { applications: values["apps-dir"] ? [values["apps-dir"]] : undefined });
       if (values.json) console.log(JSON.stringify(agents));
-      else
-        for (const a of agents) {
-          const what = a.kind === "skill" ? "skill" : "MCP server";
-          console.log(`${a.name}\t${a.detected ? "found" : "not found"}\t${what} ${a.installed ? `installed${a.via === "extension" ? " (extension)" : ""}` : "not installed"}\t${a.path}${a.target ? ` -> ${a.target}` : ""}`);
-        }
+      else {
+        const { out, v } = await loadViews();
+        v.agentsLines(out, VERSION, agents);
+      }
       return 0;
     }
     case "setup": {
@@ -258,15 +250,13 @@ async function main(argv) {
         args: rest,
         options: { json: { type: "boolean" }, agents: { type: "string" }, cli: { type: "boolean" }, "home-dir": { type: "string" }, "apps-dir": { type: "string" } },
       });
-      const { setup } = await import("../src/setup.js");
+      const { AGENTS, setup } = await import("../src/setup.js");
       const agents = values.agents?.split(",").map((a) => a.trim()).filter(Boolean);
       const r = setup(values["home-dir"] ?? os.homedir(), { agents, cli: Boolean(values.cli), applications: values["apps-dir"] ? [values["apps-dir"]] : undefined });
       if (values.json) console.log(JSON.stringify(r));
       else {
-        for (const a of r.agents) console.log(`${a.id}\t${a.result}\t${a.path}`);
-        if (r.cli) console.log(`cli\t${r.cli.result}\t${r.cli.path}`);
-        if (r.agents.length === 0 && !r.cli) console.log("no agent found; name one with --agents claude-code,codex,cursor,grok,claude-desktop");
-        for (const a of r.agents) if (a.restart) console.log(`Quit and reopen ${a.restart} to load Baton.`);
+        const { out, v } = await loadViews();
+        v.setupLines(out, VERSION, r, (id) => AGENTS.find((a) => a.id === id)?.name ?? id);
       }
       return 0;
     }
@@ -279,14 +269,22 @@ async function main(argv) {
         const dir = values[flag];
         if (dir !== undefined && !path.isAbsolute(dir)) return usage(`--${flag} must be an absolute path`);
       }
-      const { doctor, doctorLines } = await import("../src/doctor.js");
+      const { doctor } = await import("../src/doctor.js");
       const { CHROME_APP } = await import("../src/browser.js");
       const { DEFAULT_CHROME_DIR } = await import("../src/import.js");
-      const r = await doctor(
-        { home: values["home-dir"] ?? os.homedir(), p, applications: values["apps-dir"] ? [values["apps-dir"]] : undefined, chromeApp: values["chrome-app"] ?? CHROME_APP, chromeDir: values["chrome-dir"] ?? DEFAULT_CHROME_DIR },
-        { fix: Boolean(values.fix) },
-      );
-      console.log(values.json ? JSON.stringify(r) : doctorLines(r).join("\n"));
+      const where = { home: values["home-dir"] ?? os.homedir(), p, applications: values["apps-dir"] ? [values["apps-dir"]] : undefined, chromeApp: values["chrome-app"] ?? CHROME_APP, chromeDir: values["chrome-dir"] ?? DEFAULT_CHROME_DIR };
+      if (values.json) {
+        const r = await doctor(where, { fix: Boolean(values.fix) });
+        console.log(JSON.stringify(r));
+        return r.ok ? 0 : EXIT.scriptError;
+      }
+      const { out, v } = await loadViews();
+      const view = v.doctorView(out, VERSION);
+      const r = await doctor(where, { fix: Boolean(values.fix), report: view.report }).catch((e) => {
+        view.abandon();
+        throw e;
+      });
+      view.done(r);
       return r.ok ? 0 : EXIT.scriptError;
     }
     case "update": {
@@ -297,11 +295,16 @@ async function main(argv) {
       if (auto !== undefined) {
         if (install.kind !== "cli") return usage("--auto-check is for the baton that install.sh installed, not a source checkout");
         setAutomaticChecks(install.dir, auto === "on");
-        console.log(auto === "on" ? "Automatic update checks are on: baton checks GitHub for a newer version at most once a day when you use it." : "Automatic update checks are off: baton contacts GitHub only when you run baton update.");
+        const { out, v } = await loadViews();
+        const said = auto === "on" ? "Automatic update checks are on: baton checks GitHub for a newer version at most once a day when you use it." : "Automatic update checks are off: baton contacts GitHub only when you run baton update.";
+        out.print(v.settingLines(out, VERSION, "update", auto === "on", said));
         return 0;
       }
-      const r = await update({ install });
-      console.log(r.state === "updated" ? `Updated baton ${r.from} to ${r.to}.` : `baton ${r.version} is up to date.`);
+      const { out, v } = await loadViews();
+      const board = v.progress(out, VERSION, "update", "baton", "looking for a newer release…");
+      const r = await failRowOnError(board, update({ install }));
+      board.pass("it", r.state === "updated" ? "downloaded, signature checked, installed" : "checked GitHub").close();
+      out.print(out.closing(r.state === "updated" ? `Updated baton ${r.from} to ${r.to}.` : `baton ${r.version} is up to date.`));
       return 0;
     }
     case "overlay": {
@@ -314,32 +317,36 @@ async function main(argv) {
       if (cursor !== undefined) writeOverlaySettings(p, { ...readOverlaySettings(p), cursor: cursor === "on" });
       const settings = readOverlaySettings(p);
       if (values.json) console.log(JSON.stringify(settings));
-      else
-        console.log(
-          settings.cursor
-            ? "The agent cursor is on: in the agent's pages a pointer moves to each point the agent clicks, with a ring as it clicks."
-            : "The agent cursor is off: the agent's pages show the frame and the Agent driving bar only.",
-        );
+      else {
+        const { out, v } = await loadViews();
+        const said = settings.cursor
+          ? "The agent cursor is on: in the agent's pages a pointer moves to each point the agent clicks, with a ring as it clicks."
+          : "The agent cursor is off: the agent's pages show the frame and the Agent driving bar only.";
+        out.print(v.settingLines(out, VERSION, "overlay", settings.cursor, said));
+      }
       return 0;
     }
     case "help":
     case "--help":
-    case "-h":
-      console.log(USAGE);
+    case "-h": {
+      const { out, v } = await loadViews();
+      const [name] = rest.filter((a) => a !== "--json");
+      out.print(name ? v.commandHelpLines(out, VERSION, name) : v.helpLines(out, VERSION));
       return 0;
+    }
     default:
       return usage(command ? `unknown command "${command}"` : "");
   }
 }
 
 /** @param {string} message */
-function usage(message) {
+async function usage(message) {
   if (JSON_OUTPUT) {
     console.log(JSON.stringify(errorJson(new BatonError("usage", message || "no command"))));
     return EXIT.usage;
   }
-  if (message) console.error(`baton: ${message}\n`);
-  console.error(USAGE);
+  const { err, v } = await loadViews();
+  err.print(message ? v.usageLines(err, VERSION, message, COMMAND) : v.helpLines(err, VERSION));
   return EXIT.usage;
 }
 
@@ -351,9 +358,12 @@ async function readStdin() {
 
 main(process.argv.slice(2)).then(
   (code) => process.exit(code),
-  (e) => {
+  async (e) => {
     if (JSON_OUTPUT) console.log(JSON.stringify(errorJson(e)));
-    else console.error(`baton: ${e instanceof Error ? e.message : String(e)}`);
+    else {
+      const { err, v } = await loadViews();
+      err.print(v.errorLines(err, e instanceof Error ? e.message : String(e)));
+    }
     process.exit(asBatonError(e).exit);
   },
 );

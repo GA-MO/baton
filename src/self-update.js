@@ -183,9 +183,9 @@ export async function update({ install = locate(), url = latestUrl(), nodeDist =
 }
 
 /** @param {string} dir */
-export function noticeNewerVersion(dir) {
+export function newerRelease(dir) {
   const { latestCli } = readChecked(dir);
-  if (latestCli && newer(latestCli, VERSION)) process.stderr.write(`baton: Baton ${latestCli} is available (this is ${VERSION}). Run baton update to install it.\n`);
+  return latestCli && newer(latestCli, VERSION) ? latestCli : null;
 }
 
 /** @param {string} dir */

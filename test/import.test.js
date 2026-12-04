@@ -281,8 +281,9 @@ test("import leaves out the cookies the agent Chrome cannot decrypt and says how
 
     const text = baton(["import", "--only", "trello.com", "--chrome-dir", s.chromeDir], { BATON_HOME: s.p.home });
     assert.equal(text.status, 0, text.stderr);
-    assert.match(text.stdout, /^trello\.com\t2 cookies\n/);
-    assert.match(text.stdout, /\n {2}4 cookies left out: the agent Chrome cannot decrypt them\. .*sign in to those sites in the agent browser/);
+    const said = text.stdout.replace(/\s+/g, " ");
+    assert.match(said, /✘ cookies 2 copied; 4 left out ↳ the agent Chrome cannot decrypt them: .* Sign in to those sites in the agent browser instead/);
+    assert.match(said, /Cookies per site trello\.com 2 /);
   } finally {
     s.cleanup();
   }

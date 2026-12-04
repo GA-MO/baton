@@ -4,9 +4,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { doctor, doctorLines } from "../src/doctor.js";
+import { doctor } from "../src/doctor.js";
 import { paths } from "../src/store.js";
 import { tempDir } from "./tmp.js";
+import { Term } from "../src/ui.js";
+import { doctorView } from "../src/views.js";
 
 const V10 = Buffer.from("v10cipher");
 const V11 = Buffer.from("v11cipher");
@@ -25,10 +27,13 @@ async function signIns(cookiesFile) {
     cookiesFile.forEach(([host, value], i) => insert.run(host, `c${i}`, value));
     db.close();
   }
-  const r = await doctor({ home: path.join(dir, "home"), p, applications: [], chromeApp: path.join(dir, "Chrome.app"), chromeDir: path.join(dir, "Chrome") }, { fix: false });
+  let text = "";
+  const view = doctorView(new Term({ isTTY: true, columns: 200, write: (s) => (text += s) }, { NO_COLOR: "1" }), "0.0.0");
+  const r = await doctor({ home: path.join(dir, "home"), p, applications: [], chromeApp: path.join(dir, "Chrome.app"), chromeDir: path.join(dir, "Chrome") }, { fix: false, report: view.report });
+  view.done(r);
   const check = r.checks.find((c) => c.id === "sign-ins");
   assert.ok(check);
-  return { check, lines: doctorLines(r) };
+  return { check, text };
 }
 
 test("doctor names the sites whose cookies the agent Chrome deletes, and the import that brings each back", async () => {
@@ -39,7 +44,7 @@ test("doctor names the sites whose cookies the agent Chrome deletes, and the imp
     ["localhost", V11], ["app.localhost", V11], ["127.0.0.1", V11], ["[::1]", V11], ["", V11], ["x.com && rm -rf ~", V11],
     [".github.com", V10], [".example.com", Buffer.alloc(0)],
   ];
-  const { check, lines } = await signIns(rows);
+  const { check, text } = await signIns(rows);
   assert.equal(check.status, "fail");
   assert.ok(check.status === "fail");
   const sites = "example-dev.test,example.co.th,line.me,linkedin.com,trello.com,twitter.com";
@@ -48,8 +53,8 @@ test("doctor names the sites whose cookies the agent Chrome deletes, and the imp
   assert.equal(check.fix, "Quit the agent Chrome and import those sites again");
   assert.doesNotMatch(`${check.detail} ${check.fix}`, /update baton/);
   assert.match(check.detail, /If they come back after an import, .*run baton update$/);
-  const failLine = lines.findIndex((l) => l.startsWith("FAIL\tsign-ins\t"));
-  assert.equal(lines[failLine + 1], `\t\tQuit the agent Chrome and import those sites again: baton stop && baton import --only ${sites}`);
+  assert.match(text, /✘  Sign-ins +14 cookies the agent Chrome will delete\n/);
+  assert.ok(text.includes(`↳ Quit the agent Chrome and import those sites again\n  baton stop && baton import --only ${sites}\n`), "too long under the arrow, the command moves left to stay on one line");
 });
 
 test("doctor counts one cookie in the singular and imports its one site", async () => {
@@ -60,12 +65,12 @@ test("doctor counts one cookie in the singular and imports its one site", async 
 });
 
 test("doctor says to sign in again in the agent browser when only local addresses lost cookies, since import cannot name them", async () => {
-  const { check, lines } = await signIns([["localhost", V11], ["127.0.0.1", V11]]);
+  const { check, text } = await signIns([["localhost", V11], ["127.0.0.1", V11]]);
   assert.ok(check.status === "fail");
   assert.match(check.detail, /^2 cookies in the agent browser use a key /);
   assert.equal(check.command, null);
   assert.equal(check.fix, "Sign in to those sites again in the agent browser");
-  assert.equal(lines[lines.findIndex((l) => l.startsWith("FAIL\tsign-ins\t")) + 1], "\t\tSign in to those sites again in the agent browser");
+  assert.match(text, /↳ Sign in to those sites again in the agent browser\n\n/, "no command to run under it");
 });
 
 test("doctor keeps its message for a Cookies file that is not a database", async () => {

@@ -85,24 +85,24 @@ test("an older CLI says on stderr that a release is out, and baton update instal
     const told = await baton(mac, ["agents"], server.latestUrl);
     assert.equal(told.status, 0);
     assert.equal(told.out, quiet.out, "stdout is what it was");
-    assert.equal(told.err, "baton: Baton 0.3.1 is available (this is 0.3.0). Run baton update to install it.\n");
+    assert.equal(told.err, "baton: Baton 0.3.1 is available (this is 0.3.0). Run baton update to install it.\n", "plain stderr keeps the one-line notice");
     assert.equal((await baton(mac, ["agents", "--json"], server.latestUrl)).err, "", "no notice for --json callers");
     assert.equal(server.requests.length, 1, "one check a day");
 
     const up = await baton(mac, ["update"], server.latestUrl);
     assert.equal(up.status, 0, up.err);
-    assert.equal(up.out, "Updated baton 0.3.0 to 0.3.1.\n");
+    assert.match(up.out, /✔ {2}baton {2}downloaded, signature checked, installed\n[\s\S]*◍ Updated baton 0\.3\.0 to 0\.3\.1\.\n/);
     assert.equal((await baton(mac, ["--version"])).out, "0.3.1\n");
     assert.equal(fs.readlinkSync(path.join(mac.dir, "current")), "versions/0.3.1");
     assert.deepEqual(versions(mac), ["0.3.0", "0.3.1"], "the replaced version stays for batons still running it");
     assert.equal(fs.readlinkSync(path.join(mac.home, ".claude", "skills", "baton")), path.join(mac.dir, "current", "skill"));
     const after = await baton(mac, ["agents"], server.latestUrl);
     assert.equal(after.err, "");
-    assert.equal(after.out, quiet.out);
+    assert.equal(after.out.replace("0.3.1", "0.3.0"), quiet.out, "the same rows, under the new version's heading");
 
     const again = await baton(mac, ["update"], server.latestUrl);
     assert.equal(again.status, 0, again.err);
-    assert.equal(again.out, "baton 0.3.1 is up to date.\n");
+    assert.match(again.out, /◍ baton 0\.3\.1 is up to date\.\n/);
   } finally {
     await server.close();
   }
@@ -210,7 +210,7 @@ test("baton update names what GitHub sent wrong: no latest.json, unreadable JSON
     server.files.delete("/download/v0.3.1/baton-cli.tar.gz");
     assert.match((await baton(mac, ["update"], server.latestUrl)).err, /GitHub didn't send the update file \(HTTP 404\)\. Try again later\./);
     server.files.set("/latest.json", JSON.stringify({ version: "0.2.9", cli: { url: `${server.url}/x`, signature: "x" } }));
-    assert.equal((await baton(mac, ["update"], server.latestUrl)).out, "baton 0.3.0 is up to date.\n", "an older release is not a downgrade");
+    assert.match((await baton(mac, ["update"], server.latestUrl)).out, /◍ baton 0\.3\.0 is up to date\.\n/, "an older release is not a downgrade");
     assert.equal((await baton(mac, ["--version"])).out, "0.3.0\n");
   } finally {
     await server.close();
@@ -225,7 +225,7 @@ test("with automatic checks off, baton makes no request until baton update is ru
     server.publish("0.3.1", archive("0.3.1", key), key);
     const off = await baton(mac, ["update", "--auto-check", "off"], server.latestUrl);
     assert.equal(off.status, 0, off.err);
-    assert.equal(off.out, "Automatic update checks are off: baton contacts GitHub only when you run baton update.\n");
+    assert.match(off.out.replace(/\s+/g, " "), /▸ update .* – Automatic update checks are off: baton contacts GitHub only when you run baton update\. $/);
     checkIsDue(mac);
     for (const args of [["agents"], ["status"], ["agents", "--json"]]) assert.equal((await baton(mac, args, server.latestUrl)).status, 0);
     await new Promise((r) => setTimeout(r, 1500));

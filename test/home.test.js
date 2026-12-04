@@ -49,7 +49,9 @@ test(
       writeHistory(path.join(s.profile, "History"));
       assert.deepEqual(JSON.parse(await baton("import", "--only", "trello.com", "--chrome-dir", s.chromeDir, "--json")).items.history, 2);
 
-      assert.match(await baton("start"), new RegExp(`home=${home}$`, "m"));
+      const started = await baton("start");
+      assert.match(started, /✔ {2}Agent Chrome {2}running · pid \d+ · port \d+/);
+      assert.ok(started.replace(/\s+/g, "").includes(home.replace(/\s+/g, "")), started);
       const status = JSON.parse(await baton("status", "--json"));
       assert.equal(status.home, home);
       assert.equal(status.browser.state, "running", "the Chrome on the profile with a space in its path is recognized as ours");

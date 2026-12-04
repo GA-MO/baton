@@ -70,9 +70,9 @@ test("installs baton and its own Node.js with no Node.js on PATH, links the agen
   assert.match(first.out, /Downloading Node\.js 22\.23\.2 from file:/);
   assert.match(first.out, /Installed baton 0\.3\.0 in /);
   assert.match(first.out, /baton 0\.3\.0 is installed in .*\.local\/share\/baton\./);
-  assert.match(first.out, /==> baton doctor --fix\nfixed\tcommand\nfixed\tskill:claude-code\nfixed\tpath\nQuit and reopen your terminal and your agent to load Baton\.\n/, "doctor --fix links the agents, writes the command, adds PATH and says to reopen the terminal");
-  assert.match(first.out, /^off\tsign-ins\t.*\n\t\tto turn it on: baton import --only github\.com\n/m);
-  assert.match(first.out, /\nEverything baton needs is in place\.\n$/, "the install ends with doctor's result");
+  assert.match(first.out, /==> baton doctor --fix\n\n {2}◍ {2}B A T O N {3}▸ doctor/);
+  assert.match(first.out.replace(/\s+/g, " "), /◍ Nothing is missing that baton needs\. Fixed Command, Claude Code, PATH\. ↳ Quit and reopen your terminal and your agent to load Baton\. $/, "doctor --fix links the agents, writes the command, adds PATH, says to reopen the terminal, and the install ends with its result");
+  assert.match(first.out, /–  Sign-ins +none imported\n +↳ to turn it on:\n +baton import --only github\.com\n/);
   assert.doesNotMatch(first.out, /==> baton (agents|status)/);
   assert.match(fs.readFileSync(path.join(mac.home, ".zprofile"), "utf8"), /export PATH="\$HOME\/\.local\/bin:\$PATH"/);
   assert.ok(!fs.existsSync(path.join(mac.home, "Library", "Caches", "baton-install")), "download removed");
@@ -83,9 +83,9 @@ test("installs baton and its own Node.js with no Node.js on PATH, links the agen
   assert.equal(second.status, 0, second.out + second.err);
   assert.match(second.out, /Node\.js 22\.23\.2 is already in /);
   assert.match(second.out, /baton 0\.3\.0 is already in /);
-  assert.doesNotMatch(second.out, /^fixed/m, "nothing to fix the second time");
-  assert.match(second.out, /^pass\tskill:claude-code\t/m);
-  assert.match(second.out, /^pass\tcommand\t/m);
+  assert.doesNotMatch(second.out, /Fixed /, "nothing to fix the second time");
+  assert.match(second.out, /✔  Claude Code +linked\n/);
+  assert.match(second.out, /✔  Command +runs this baton\n/);
   assert.deepEqual([...snapshotOf(path.join(mac.home, ".local")), ...snapshotOf(path.join(mac.home, ".claude")), fs.readFileSync(path.join(mac.home, ".zprofile"), "utf8")], before);
 });
 
@@ -260,8 +260,8 @@ test("baton doctor passes every check on a complete install, and changes nothing
   assert.equal(rows(r)["sign-ins"].command, "baton import --only github.com");
   const text = doctor(mac, []);
   assert.equal(text.status, 0);
-  assert.match(text.out, /^pass\tchrome\tGoogle Chrome is in /m);
-  assert.match(text.out, /\nEverything baton needs is in place\.\n$/);
+  assert.match(text.out, /✔  Google Chrome +in \S+\n/);
+  assert.match(text.out, /\n {2}◍ Nothing is missing that baton needs\.\n\n$/);
   assert.deepEqual([...snapshotOf(path.join(mac.home, ".local")), ...snapshotOf(path.join(mac.home, ".claude")), fs.readFileSync(path.join(mac.home, ".zprofile"), "utf8")], before);
 });
 
@@ -291,8 +291,8 @@ test("baton doctor names each broken part with its fix, and --fix repairs baton'
     assert.match(b.port.detail, new RegExp(`^Port 9396 is in use by node \\(pid ${process.pid}\\), so the agent Chrome cannot start$`));
     assert.equal(b.port.auto, false);
     const text = doctor(mac, ["--chrome-app", path.join(mac.apps, "Google Chrome.app")], { BATON_PORT: "9396" });
-    assert.match(text.out, /^FAIL\tchrome\tGoogle Chrome is not in .*\n\t\tInstall Google Chrome from https:\/\/www\.google\.com\/chrome\/: open https:\/\/www\.google\.com\/chrome\/\n/m);
-    assert.match(text.out, /\n5 checks fail; baton doctor --fix fixes 3 of them\.\n$/);
+    assert.match(text.out, /✘  Google Chrome +not found in \S+\n +↳ Install Google Chrome from https:\/\/www\.google\.com\/chrome\/\n +open https:\/\/www\.google\.com\/chrome\/\n/);
+    assert.match(text.out.replace(/\s+/g, " "), /◍ 5 of \d+ checks want attention — the arrows above say what to do\. baton doctor --fix fixes 3 of them\. $/);
 
     const fixed = doctor(mac, ["--json", "--fix"]);
     assert.equal(fixed.status, 0, fixed.out);

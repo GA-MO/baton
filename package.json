@@ -1,6 +1,6 @@
 {
   "name": "baton",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Agent browser automation against your own local Google Chrome, with an allowlisted cookie import and no third party in the data path.",
   "type": "module",
   "bin": {

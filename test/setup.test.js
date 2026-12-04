@@ -91,7 +91,7 @@ test("setup links the skill into every detected agent, writes a working wrapper,
   const wrapper = path.join(home, ".local", "bin", "baton");
   const ran = spawnSync(wrapper, ["help"], { encoding: "utf8", env: { ...process.env, BATON_HOME: path.join(home, "baton-home") } });
   assert.equal(ran.status, 0, ran.stderr);
-  assert.match(ran.stdout, /^baton: drive your own local Google Chrome/);
+  assert.match(ran.stdout, /drive your own local Google Chrome[\s\S]*baton help <command> for details/);
 
   const before = tree(home);
   const again = cli(home, "setup", "--cli");

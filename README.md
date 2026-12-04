@@ -1,28 +1,60 @@
-<h1 align="center">Baton</h1>
+<p align="center">
+  <img src="claude/icon.png" width="88" alt="Baton">
+</p>
 
-<p align="center"><b>Let your coding agent use the sites you are signed in to, in your own Chrome, without handing it your browser.</b><br>
-A command-line tool for macOS that gives Claude Code, Codex, Grok Build (formerly Cursor) and Claude Desktop their own Google Chrome profile with only the sign-ins you choose. No browser build of its own, no cloud, no telemetry.<br>
-<a href="#install">Install</a> · <a href="#use">Use</a> · <a href="#privacy">Privacy</a> · <a href="#numbers">Numbers</a> · <a href="docs/cli.md">Commands</a></p>
+<h1 align="center">
+  <img src="docs/images/wordmark.svg" width="268" alt="Baton">
+</h1>
 
-Your agent asks for a browser, Baton opens one. Each task gets its own *task space*: background Chrome windows on a separate profile that never take focus from the app you are typing in. Every page of a task space wears an amber light that turns round its edge while the agent works, a still bright edge while you drive, and a small bar that says who is driving, so you can tell at a glance which windows the agent is using. When a site wants a password or a one-time code, the agent hands the page to you and waits. You can take any space over, give it back or stop it from that bar, or with `baton space <id>`.
+<p align="center">
+  Let your coding agent use the sites you are signed in to, in your own Chrome, without handing it your browser.<br>
+  A command-line tool for macOS: its own Chrome profile, with only the sign-ins you choose.
+</p>
+
+<p align="center">
+  <a href="https://github.com/GA-MO/baton/releases/latest"><img src="https://img.shields.io/github/v/release/GA-MO/baton?label=release&color=f0b45c" alt="release"></a>
+  <img src="https://img.shields.io/badge/platform-macOS%20Apple%20Silicon-bcc0ca" alt="macOS on Apple Silicon">
+  <img src="https://img.shields.io/badge/runtime-Node.js-feeae1" alt="Node.js">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-c0cef2" alt="MIT"></a>
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#use">Use</a> ·
+  <a href="docs/cli.md">Commands</a> ·
+  <a href="skill/SKILL.md">Agent API</a> ·
+  <a href="#privacy">Privacy</a> ·
+  <a href="#numbers">Numbers</a> ·
+  <a href="docs/design/design.md">Design notes</a>
+</p>
+
+<p align="center">
+  <img src="docs/images/agent-page.jpg" width="230" alt="An agent downloads an invoice: the amber edge swells beside the button, and a tag names the step">
+  <img src="docs/images/doctor.jpg" width="230" alt="baton doctor right after an install">
+  <img src="docs/images/help.jpg" width="230" alt="baton help: the BATON wordmark and the first command groups">
+</p>
+
+## What it is
+
+Your agent asks for a browser, Baton opens one. Claude Code, Codex, Grok Build (formerly Cursor) and Claude Desktop get their own Google Chrome profile with only the sign-ins you choose. No browser build of its own, no cloud, no telemetry.
+
+Each task gets its own *task space*: background Chrome windows on a separate profile that never take focus from the app you are typing in. While the agent works, every page of a task space wears an amber light along its edge that swells on the side of the element the agent is working on and glides to the next one. While you drive, the edge is still and bright. A small bar on the page says who is driving, so you can tell at a glance which windows the agent is using. When a site wants a password or a one-time code, the agent hands the page to you and waits. You can take any space over, give it back or stop it from that bar, or with `baton space <id>`.
 
 Under the hood the agent runs one JavaScript script per call (`baton run`), and task spaces, page labels and snapshot refs persist across calls. It drives the Google Chrome already in your `/Applications` and runs on macOS on Apple Silicon.
 
 ## What you get
 
-| Feature | What it does |
-|---|---|
-| Your Chrome, a separate profile | Google's own Chrome, started on `~/Library/Application Support/Baton/user-data`. Your everyday profile stays untouched |
-| Sign-ins you choose | Import cookies, history, bookmarks and IndexedDB for an allowlist of sites. Passwords, autofill and payment cards are never copied |
-| Never steals focus | Agent pages open as background windows behind your apps. Only `baton space <id> show` brings them forward |
-| Hand-offs | The agent asks for help (`requestHelp()`) on a password, a code or a captcha, macOS notifies you with the site and what it waits for, you do the step in the agent Chrome window, the agent carries on |
-| You see who drives | An amber edge light and an *Agent driving* bar on every page of a task space, on any site, strict CSP included. The agent's screenshots and snapshots leave them out |
-| Take over, return, stop | *Take over*, *Return to agent* and *Stop* on the bar, or `baton space <id> takeover`, `release` and `stop` |
-| Every agent | A skill for Claude Code, Codex and Grok Build (formerly Cursor), an MCP server for Claude Desktop, and a plugin you upload to Cowork |
-| History search | Agents can search the history and bookmarks you imported, such as "the board I had open yesterday" |
-| Self-contained | The install brings its own Node.js, so there is nothing else to install |
-| Signed installs and updates | `install.sh` and `baton update` install a version only when its signature matches Baton's release key |
-| Self-check | `baton doctor` checks Chrome, the command, PATH, each agent's link, the port and access to your Chrome profiles, and says how to fix each; `--fix` repairs what baton owns |
+- **Your Chrome, a separate profile.** Google's own Chrome, started on `~/Library/Application Support/Baton/user-data`. Your everyday profile stays untouched.
+- **Sign-ins you choose.** Import cookies, history, bookmarks and IndexedDB for an allowlist of sites. Passwords, autofill and payment cards are never copied.
+- **Never steals focus.** Agent pages open as background windows behind your apps. Only `baton space <id> show` brings them forward.
+- **Hand-offs.** The agent asks for help (`requestHelp()`) on a password, a code or a captcha, macOS notifies you with the site and what it waits for, you do the step in the agent Chrome window, the agent carries on.
+- **You see who drives.** An amber edge light and an *Agent driving* bar on every page of a task space, on any site, strict CSP included. The light is dark amber on light pages and bright amber on dark ones. The agent's screenshots and snapshots leave them out.
+- **Take over, return, stop.** *Take over*, *Return to agent* and *Stop* on the bar, or `baton space <id> takeover`, `release` and `stop`.
+- **Every agent.** A skill for Claude Code, Codex and Grok Build (formerly Cursor), an MCP server for Claude Desktop, and a plugin you upload to Cowork.
+- **History search.** Agents can search the history and bookmarks you imported, such as "the board I had open yesterday".
+- **Self-contained.** The install brings its own Node.js, so there is nothing else to install.
+- **Signed installs and updates.** `install.sh` and `baton update` install a version only when its signature matches Baton's release key.
+- **Self-check.** `baton doctor` checks Chrome, the command, PATH, each agent's link, the port and access to your Chrome profiles, and says how to fix each; `--fix` repairs what baton owns.
 
 ## Install
 
@@ -33,6 +65,17 @@ Run this in Terminal:
 ```bash
 curl -fsSL https://raw.githubusercontent.com/GA-MO/baton/main/install.sh | bash
 ```
+
+Then give that terminal Full Disk Access ([why](#import-your-sign-ins-you-run-this-not-the-agent)), quit and reopen it, and run:
+
+```bash
+baton doctor                          # what this Mac has, and what is left for you to do
+baton import --only github.com        # copy one site's sign-ins (you run this, not the agent)
+```
+
+Now ask your agent to "use Baton to …".
+
+### What the install does
 
 [`install.sh`](install.sh) downloads `baton-cli.tar.gz` and its `.sig` from the latest release, then the official Node.js build that version pins (from nodejs.org), checked against both the SHA-256 baton pins and the one nodejs.org lists in `SHASUMS256.txt`. It installs baton only when the signature matches the release key written in `install.sh` itself (the same key as `updater.pub`) and names `baton-cli.tar.gz` at the version the archive holds; otherwise it says why and installs nothing. Everything goes into `~/.local/share/baton`: each version in `versions/<version>`, Node.js in `node/<version>`, and `current`, a link to the version in use. Then it ends with `baton doctor --fix`: each coding agent it finds (Claude Code, Codex, Grok Build (formerly Cursor)) gets `skills/baton` linked to `~/.local/share/baton/current/skill` in its folder: `~/.claude`, `~/.codex`, and for Grok Build `~/.cursor` and the CLI's `~/.grok` (or `$GROK_HOME` when you set it), `~/.local/bin/baton` runs `current/node` on `current/bin/baton.js`, `~/.local/bin` goes on your PATH in `~/.zprofile` if a new terminal would not find `baton`, and a Claude Desktop entry an older Baton wrote is pointed at this one. Its last lines are the checks, each with what to do when it fails. It never imports sign-ins; it only checks whether your Chrome profiles can be read. If a step fails, it stops, says which step and what to do next, and leaves nothing half installed. Run it again to update; once baton is current, it changes nothing.
 
@@ -190,7 +233,7 @@ How they were measured:
   console.log(await page.evaluate(() => document.readyState));
   await task.finish({ keep: [] });
   ```
-- The overlay: `test/e2e/overlay-bench.js` against one agent Chrome, in four rounds that each start with a different side: a checkout without the overlay (its listener stopped first), this one, and this one with `baton overlay --cursor on`. Each side runs the script above 7 times and the 20-click script 5 times per round, after one run that is not counted, and counts a run that exits non-zero or prints the wrong result as an error (there were none). The load average was 6.1 to 9.8 on 10 cores, with another agent's Chrome running, so the script above varied by a few hundred ms either way. These numbers are for an overlay that held still while the agent worked. A frame or an orb that moved all the time made each click about 15 ms slower in the same measurement (Playwright's wait for a stable element, 2 per click, took 25 to 30 ms instead of 18), because Playwright waits for animation frames before it clicks. The edge light now turns the whole time the agent drives, by choice, so expect that cost; it has not been measured again. The step tag moves to its element before each action starts and holds still during it.
+- The overlay: `test/e2e/overlay-bench.js` against one agent Chrome, in four rounds that each start with a different side: a checkout without the overlay (its listener stopped first), this one, and this one with `baton overlay --cursor on`. Each side runs the script above 7 times and the 20-click script 5 times per round, after one run that is not counted, and counts a run that exits non-zero or prints the wrong result as an error (there were none). The load average was 6.1 to 9.8 on 10 cores, with another agent's Chrome running, so the script above varied by a few hundred ms either way. These numbers are for an overlay that held still while the agent worked. A frame or an orb that moved all the time made each click about 15 ms slower in the same measurement (Playwright's wait for a stable element, 2 per click, took 25 to 30 ms instead of 18), because Playwright waits for animation frames before it clicks. The edge light now moves the whole time the agent drives, by choice: it swells toward each step's element and glides between them, drawing about 20 frames a second once settled, so expect that cost; it has not been measured again. The step tag moves to its element before each action starts and holds still during it.
 
 ## Develop
 
@@ -204,7 +247,7 @@ npm test               # every test
 To release, set the version in `package.json` with `npm version <x> --no-git-tag-version` (it updates `package-lock.json` too). To move to another Node.js, set `nodeRuntime.version` in `package.json` and `nodeRuntime.sha256` to the SHA-256 that `https://nodejs.org/dist/v<version>/SHASUMS256.txt` lists for `node-v<version>-darwin-arm64.tar.gz`. Build with `scripts/build-cli.sh` on the commit you tag, pack `build/baton` as `baton-cli.tar.gz` with `baton/` at the top of the archive, and sign it with the updater key whose public half is `updater.pub` (and `UPDATER_PUB` in `install.sh`, which the tests keep equal): a minisign signature over the archive with `file:baton-cli.tar.gz` and `version:<version>` in its trusted comment, saved base64-encoded as `baton-cli.tar.gz.sig`. Write `latest.json` with the version and a `cli` object holding the signature and the archive's URL under `releases/download/v<version>/`. Then attach the five files:
 
 ```bash
-gh release create v0.3.0 baton-cli.tar.gz baton-cli.tar.gz.sig latest.json build/Baton.mcpb build/Baton.plugin --title "Baton 0.3.0"
+gh release create v0.3.2 baton-cli.tar.gz baton-cli.tar.gz.sig latest.json build/Baton.mcpb build/Baton.plugin --title "Baton 0.3.2"
 ```
 
 A release without `latest.json` leaves every installed baton on the version it has, and an archive signed with another key is refused by every installed baton.
