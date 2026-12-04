@@ -1,5 +1,6 @@
 // @ts-check
 
+import { platform } from "./platform/index.js";
 import { ACCENT, Term, defang } from "./ui.js";
 import { errorLines } from "./views.js";
 
@@ -41,19 +42,19 @@ const SECTIONS = [
       {
         name: "import",
         rows: [
-          ["baton import --only <domain,...>", "copy chosen sites' sign-ins from your Chrome"],
+          ["baton import --only <domain,...>", `copy chosen sites' ${platform.signIns.copied ? "sign-ins" : "data"} from your Chrome`],
           ["baton import --all [--except <domain,...>]", "copy every site but the excepted domains"],
           ["baton import [--from <dir>] [--stop-browser]", "from another profile; stop the agent first"],
         ],
         about:
-          "Copies the cookies, history, bookmarks, icons and IndexedDB of the sites you name (--only) or of every site but the excepted ones (--all --except) from your Chrome profile (--from, default Default) into the agent's. Run imports yourself in Terminal, which needs Full Disk Access. The agent Chrome must be stopped: --stop-browser stops it first.",
+          `Copies the ${platform.signIns.copied ? "cookies, " : ""}history, bookmarks, icons and IndexedDB of the sites you name (--only) or of every site but the excepted ones (--all --except) from your Chrome profile (--from, default Default) into the agent's.${platform.signIns.copied ? "" : ` Sign-ins stay behind: ${platform.signIns.why}. ${platform.signIns.instead}.`} Run imports yourself ${platform.importWhere}. The agent Chrome must be stopped: --stop-browser stops it first.`,
       },
       { name: "profiles", rows: [["baton profiles", "your Chrome profiles and their names"]], about: "Lists your Chrome profile directories, their names, and the one Chrome used last." },
       {
         name: "sites",
         rows: [["baton sites [--from <dir>] [--days N] [--limit N]", "the sites you visit most, by domain"]],
         about:
-          "Lists the sites you visited in the last --days (default 90), grouped by domain (www.ktb.co.th counts as ktb.co.th), most visited first, up to --limit (default 200). It reads a private copy of your History, so it works while your Chrome runs.",
+          `Lists the sites you visited in the last --days (default 90), grouped by domain (www.ktb.co.th counts as ktb.co.th), most visited first, up to --limit (default 200). It reads a private copy of your History, ${platform.historyWhileOpen}.`,
       },
     ],
   },
@@ -77,18 +78,18 @@ const SECTIONS = [
   {
     title: "Setup",
     commands: [
-      { name: "agents", rows: [["baton agents", "the agents on this Mac and their Baton link"]], about: "Shows which agents are installed and whether they have Baton: the skill for coding agents, the MCP server for Claude Desktop." },
+      { name: "agents", rows: [["baton agents", `the agents on ${platform.machine} and their Baton link`]], about: "Shows which agents are installed and whether they have Baton: the skill for coding agents, the MCP server for Claude Desktop." },
       {
         name: "setup",
         rows: [["baton setup [--agents <id,...>] [--cli]", "link Baton into your agents, and the command"]],
         about:
-          "Links the baton skill into each coding agent found and adds the Baton MCP server to Claude Desktop's config. --agents picks from claude-code, codex, cursor, grok and claude-desktop instead of every agent found. --cli also writes ~/.local/bin/baton.",
+          `Links the baton skill into each coding agent found and adds the Baton MCP server to Claude Desktop's config. --agents picks from claude-code, codex, cursor, grok and claude-desktop instead of every agent found. --cli also writes ${platform.commandShown}.`,
       },
       {
         name: "doctor",
-        rows: [["baton doctor [--fix]", "check this Mac; --fix repairs baton's parts"]],
+        rows: [["baton doctor [--fix]", `check ${platform.machine}; --fix repairs baton's parts`]],
         about:
-          "Checks Google Chrome, the installed Node.js, ~/.local/bin/baton, PATH, each agent's link, the agent Chrome's port, access to your Chrome profiles and your imported sign-ins, and says how to fix each. --fix repairs what baton owns (its links and command, Desktop entries it wrote, one PATH line in ~/.zprofile), checks again and names what to quit and reopen. It exits 1 while a check fails.",
+          `Checks Google Chrome, the installed Node.js, ${platform.commandShown}, PATH, each agent's link, the agent Chrome's port, access to your Chrome profiles and your imported sign-ins, and says how to fix each. --fix repairs what baton owns (its links and command, Desktop entries it wrote, ${platform.shellPath.adds}), checks again and names what to quit and reopen. It exits 1 while a check fails.`,
       },
       {
         name: "update",
@@ -109,7 +110,7 @@ const SECTIONS = [
 
 /** @type {[string, string][]} */
 const ENVIRONMENT = [
-  ["BATON_HOME", "~/Library/Application Support/Baton if unset"],
+  ["BATON_HOME", `${platform.homeShown} if unset`],
   ["BATON_PORT", "the agent Chrome's port (default 9333)"],
   ["BATON_NOTIFY=off", "no notification when a script asks for help"],
 ];

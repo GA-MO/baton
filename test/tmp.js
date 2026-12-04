@@ -15,3 +15,9 @@ export function tempDir(prefix) {
   made.push(dir);
   return dir;
 }
+
+/**
+ * Windows keeps no POSIX mode bits (Node reports 0o666 for any writable file); a file under the user's
+ * profile there is private through the folder's ACL instead.
+ */
+export const POSIX_MODES = process.platform !== "win32";

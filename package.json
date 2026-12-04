@@ -1,6 +1,6 @@
 {
   "name": "baton",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "Agent browser automation against your own local Google Chrome, with an allowlisted cookie import and no third party in the data path.",
   "type": "module",
   "bin": {
@@ -11,10 +11,12 @@
   },
   "nodeRuntime": {
     "version": "22.23.2",
-    "sha256": "61130f394c1630d211dd50aecc4353d379480f36d3ac913cd85dbba1aed585c6"
+    "sha256": "61130f394c1630d211dd50aecc4353d379480f36d3ac913cd85dbba1aed585c6",
+    "windowsSha256": "1177b4137ba5adaa56354ae40f1080c7450e8ae09cecb47da459d1c52ac99f97"
   },
   "os": [
-    "darwin"
+    "darwin",
+    "win32"
   ],
   "scripts": {
     "test": "node --test \"test/*.test.js\""

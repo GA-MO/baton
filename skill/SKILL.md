@@ -54,7 +54,12 @@ EOF
 ```
 
 If heredoc input does not work in your sandbox, use `baton run -e '...'` with
-single quotes outside and double quotes inside. The default time limit is 120 s;
+single quotes outside and double quotes inside. In PowerShell, which has no
+heredoc, pipe a here-string instead: `@'` on its own line, the script, then
+`'@ | baton run` on one line. Windows PowerShell sends piped text as ASCII, so
+when the script holds non-ASCII text, such as Thai, put
+`$OutputEncoding = [Text.UTF8Encoding]::new($false)` on the line before `@'`,
+in the same command. The default time limit is 120 s;
 pass `--timeout <ms>` for longer scripts.
 
 If stderr says "Baton <version> is available", tell the user when you finish.
@@ -288,7 +293,7 @@ Doctor links this skill into each coding agent it finds: Claude Code
 <!-- /cli -->
 <!-- mcp
 If Baton itself fails (exit code 3, or a run that cannot start), ask the user
-to run `baton doctor` in Terminal and to do what it says; `baton doctor --fix`
+to run `baton doctor` in a terminal and to do what it says; `baton doctor --fix`
 repairs what Baton can.
 -->
 
@@ -296,7 +301,13 @@ repairs what Baton can.
 
 The agent browser starts with none of the user's sign-ins. When a task needs
 a site the user is signed in to in their own Chrome, or the user asks to set
-Baton up, offer to bring sign-ins in, and walk them through it:
+Baton up, offer to bring sign-ins in, and walk them through it.
+
+On Windows, import cannot bring sign-ins: Chrome there locks them to the
+user's own Chrome, and `baton import` says so. Open the site in a task space
+instead and call `requestHelp()` so the user signs in once in the agent
+window; the agent Chrome keeps that sign-in. History, bookmarks and IndexedDB
+still import. On macOS:
 
 <!-- cli -->
 1. `baton profiles --json` lists their Chrome profiles
@@ -506,7 +517,7 @@ const r = await task.requestHelp("Enter the code sent to your phone", { until: {
 <!-- /core -->
 
 The space is the user's while the call waits, and `baton status` shows the
-reason. Baton shows a macOS notification with the site and your reason, but
+reason. Baton shows a system notification with the site and your reason, but
 the user may have notifications off, so before that call also say in the chat
 what you need, and that the page is in the agent Chrome window, which
 `baton space <id> show` brings in front. The call returns when the user runs
@@ -568,7 +579,7 @@ on the page after sign-in. Never type credentials.
 If there is no such button, the user may need to re-import the site. Ask them
 to run, in their own Terminal: `baton stop && baton import --only example.com`
 (or `baton import --all` if they import everything). You cannot run the import
-yourself.
+yourself. On Windows, call `requestHelp()` for them to sign in again instead.
 
 ## Safety
 

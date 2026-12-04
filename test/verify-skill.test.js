@@ -1,4 +1,5 @@
 // @ts-check
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -7,10 +8,11 @@ import path from "node:path";
 import { test } from "node:test";
 import { tempDir } from "./tmp.js";
 
-const ROOT = path.join(path.dirname(new URL(import.meta.url).pathname), "..");
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SKILL = ".claude/skills/verify/SKILL.md";
 const HELPER = path.join(ROOT, ".claude/skills/verify/baton.sh");
 const read = (/** @type {string} */ p) => fs.readFileSync(path.join(ROOT, p), "utf8");
+const BASH = process.platform === "win32" && "the verify skill drives this checkout with bash on the owner's Mac";
 const lines = read(SKILL).split("\n");
 
 /** @param {string} dir */
@@ -54,7 +56,7 @@ test("every repo path the skill names exists", () => {
       })
       .map((p) => stale(n, p, "does not exist in the repo")),
   );
-  const absolute = problems((span, n) => (span.startsWith("/") && !fs.existsSync(span) ? [stale(n, span, "is not on this Mac")] : []));
+  const absolute = BASH ? [] : problems((span, n) => (span.startsWith("/") && !fs.existsSync(span) ? [stale(n, span, "is not on this Mac")] : []));
   assert.deepEqual([...found, ...absolute], []);
 });
 
@@ -116,7 +118,7 @@ const helper = (env, ...args) => {
   return spawnSync(HELPER, args, { env: { ...rest, ...env }, encoding: "utf8" });
 };
 
-test("baton.sh refuses a missing, malformed or owner's TWIN_PORT", () => {
+test("baton.sh refuses a missing, malformed or owner's TWIN_PORT", { skip: BASH }, () => {
   for (const port of [undefined, "", "abc", "0", "-1", "007", "4103.5", "65536", "9333"]) {
     const r = helper({ TWIN_PORT: port, VERIFY_SCRATCH: tempDir("verify-") }, "status");
     assert.equal(r.status, 2, `TWIN_PORT=${port}`);
@@ -124,7 +126,7 @@ test("baton.sh refuses a missing, malformed or owner's TWIN_PORT", () => {
   }
 });
 
-test("baton.sh e2e and notified refuse names and windows they cannot use", async () => {
+test("baton.sh e2e and notified refuse names and windows they cannot use", { skip: BASH }, async () => {
   const env = { TWIN_PORT: String(await freePort()), VERIFY_SCRATCH: tempDir("verify-") };
   for (const name of [[], [""], ["nosuch"], ["../help"], ["harness"], ["act.js"]]) {
     const r = helper(env, "e2e", ...name);
@@ -138,7 +140,7 @@ test("baton.sh e2e and notified refuse names and windows they cannot use", async
   }
 });
 
-test("baton.sh runs this checkout on the scratch home and port, and clean leaves nothing", async () => {
+test("baton.sh runs this checkout on the scratch home and port, and clean leaves nothing", { skip: BASH }, async () => {
   const scratch = tempDir("verify-");
   const port = String(await freePort());
   const env = { TWIN_PORT: port, VERIFY_SCRATCH: scratch, BATON_HOME: "/must/not/be/used", BATON_PORT: "9333" };

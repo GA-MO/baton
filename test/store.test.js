@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { SpaceBusyError, acquireLease, createSpace, ensureDirs, finishSpace, hasBaseline, loadSpace, parseSpaceRecord, paths, readBaseline, reconcile, removeBaseline, saveSpace, writeBaseline } from "../src/store.js";
-import { tempDir } from "./tmp.js";
+import { POSIX_MODES, tempDir } from "./tmp.js";
 
 function tmpHome() {
   const p = paths(tempDir("baton-test-"));
@@ -97,7 +97,7 @@ test("a snapshot baseline is private to the user and goes with its page or its s
   writeBaseline(p, 11, "p1", base);
   assert.deepEqual(readBaseline(p, 1, "p1"), base);
   const file = /** @type {string} */ (fs.readdirSync(p.spaces).find((f) => f.startsWith("1.p1.")));
-  assert.equal(fs.statSync(path.join(p.spaces, file)).mode & 0o777, 0o600);
+  if (POSIX_MODES) assert.equal(fs.statSync(path.join(p.spaces, file)).mode & 0o777, 0o600);
   removeBaseline(p, 1, "p2");
   assert.equal(hasBaseline(p, 1, "p2"), false);
   finishSpace(p, 1);

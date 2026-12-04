@@ -1,4 +1,5 @@
 // @ts-check
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -12,7 +13,7 @@ import { tempDir } from "./tmp.js";
 
 const E2E_PORT = process.env.BATON_E2E_PORT && Number(process.env.BATON_E2E_PORT) + 2;
 const SKIP = E2E_PORT ? false : "set BATON_E2E_PORT to a free port, and the two next ones free, to launch a real Chrome";
-const BIN = new URL("../bin/baton.js", import.meta.url).pathname;
+const BIN = fileURLToPath(new URL("../bin/baton.js", import.meta.url));
 const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 
 /**

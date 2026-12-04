@@ -1,24 +1,23 @@
 // @ts-check
 // Lifecycle of the one shared agent Chrome. No daemon: the process table and the CDP endpoint are
-// asked every time, so there is nothing to go stale. The two helper processes, redirect-opens.jxa and the
-// overlay listener (overlay-listener.js), live exactly as long as the Chrome they serve.
+// asked every time, so there is nothing to go stale. The two helper processes, redirect-opens.jxa (macOS
+// only) and the overlay listener (overlay-listener.js), live exactly as long as the Chrome they serve.
 
-import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { connectCdp, getJson } from "./cdp.js";
 import { BatonError } from "./errors.js";
 import { startOverlayListener } from "./overlay.js";
 import { cookieCount, undecryptableCookies } from "./imported.js";
+import { platform } from "./platform/index.js";
 import { recordRenderHang } from "./render-hang.js";
 import { acquireLaunchLock, ensureDirs, isAlive } from "./store.js";
 
 /** @typedef {import("./store.js").Paths} Paths */
 
-export const CHROME_APP = "/Applications/Google Chrome.app";
-const CHROME_BINARY = `${CHROME_APP}/Contents/MacOS/Google Chrome`;
+export const CHROME_APP = platform.chrome.app;
+const CHROME_BINARY = platform.chrome.binary;
 export const WINDOW = { left: 40, top: 40, width: 1280, height: 800 };
 
 export class BrowserUnavailableError extends BatonError {
@@ -40,7 +39,7 @@ function launchArgs(userData, port) {
   return [
     `--user-data-dir=${userData}`, // Chrome 136+ refuses remote debugging on the default profile dir
     `--remote-debugging-port=${port}`,
-    "--no-startup-window", // measured: without it even `open -g` raises Chrome over the user's app
+    "--no-startup-window", // measured on macOS: without it even `open -g` raises Chrome over the user's app
     // Keeps session cookies (a back-office sign-in) across restarts. Chrome ignores a
     // restore_on_startup value written into Preferences (chrome://prefs-internals still shows the default),
     // so this flag is what does it. Measured: no window comes back and focus stays put.
@@ -51,10 +50,7 @@ function launchArgs(userData, port) {
     "--disable-backgrounding-occluded-windows",
     "--disable-renderer-backgrounding",
     "--disable-background-timer-throttling",
-    // Chrome 158 encrypts cookies with a second key (v11) in any user-data-dir but its own folder, and
-    // deletes at startup every cookie it cannot decrypt.
-    // Measured: with this flag the agent Chrome reads and writes v10 and drops cookies it wrote as v11.
-    "--disable-features=KeychainKeyProviderUserDataDirProtection",
+    ...platform.chromeArgs,
   ];
 }
 
@@ -62,21 +58,21 @@ function launchArgs(userData, port) {
 
 /** @param {string} userData */
 function findChrome(userData) {
-  return chromeProcesses(psLines(), userData);
+  return chromeProcesses(platform.processes(), userData);
 }
 
 /**
  * Main Chrome processes whose argv carries our exact --user-data-dir. A pid found here is the only way
- * Baton names its Chrome to macOS: the user's own Chrome has the same app name and bundle.
- * @param {{ pid: number, command: string }[]} lines @param {string} userData @returns {ChromeProcess[]}
+ * Baton names its Chrome to the system: the user's own Chrome has the same app name and executable.
+ * @param {{ pid: number, command: string }[]} lines @param {string} userData @param {string} [binary] @returns {ChromeProcess[]}
  */
-export function chromeProcesses(lines, userData) {
+export function chromeProcesses(lines, userData, binary = CHROME_BINARY) {
   const flag = `--user-data-dir=${userData}`;
   /** @type {ChromeProcess[]} */
   const found = [];
   for (const line of lines) {
     const { pid, command } = line;
-    if (!command.startsWith(`${CHROME_BINARY} `) || command.includes(" --type=")) continue;
+    if (!command.startsWith(`${binary} `) || command.includes(" --type=")) continue;
     if (!(command.includes(`${flag} `) || command.endsWith(flag))) continue;
     const m = /--remote-debugging-port=(\d+)/.exec(command);
     found.push({ pid, port: m ? Number(m[1]) : undefined });
@@ -87,17 +83,10 @@ export function chromeProcesses(lines, userData) {
 /** Chrome's helper processes (renderers, GPU, network service) on our profile. @param {string} userData */
 function helperPids(userData) {
   const flag = `--user-data-dir=${userData}`;
-  return psLines()
+  return platform
+    .processes()
     .filter((l) => l.command.includes(" --type=") && (l.command.includes(`${flag} `) || l.command.endsWith(flag)))
     .map((l) => l.pid);
-}
-
-function psLines() {
-  const out = execFileSync("/bin/ps", ["-axww", "-o", "pid=,rss=,command="], { encoding: "utf8", maxBuffer: 64 << 20 });
-  return out.split("\n").flatMap((l) => {
-    const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l);
-    return m ? [{ pid: Number(m[1]), rssKB: Number(m[2]), command: m[3] }] : [];
-  });
 }
 
 /** @param {number} port @returns {Promise<{ webSocketDebuggerUrl: string } | undefined>} */
@@ -322,13 +311,13 @@ async function runningOrLaunched(p, port) {
     ensureDirs(p);
     seedProfile(p);
     // A Cookies file that is not a database is Chrome's to replace; it must not stop the launch.
-    const dropped = await undecryptableCookies(path.join(p.userData, "Default", "Cookies")).catch(() => 0);
+    const dropped = await undecryptableCookies(path.join(p.userData, "Default", ...platform.cookiesFile)).catch(() => 0);
     if (dropped)
       console.error(
         `baton: the agent Chrome deletes ${cookieCount(dropped)} as it starts, and the other cookies of their sites, because they use a key it does not read (Chrome 158 wrote them with its second key). Those sites sign the agent out: sign in again in the agent browser, or ask the user to run baton import`,
       );
     try {
-      execFileSync("/usr/bin/open", ["-g", "-n", "-a", CHROME_APP, "--args", ...launchArgs(p.userData, port)]);
+      platform.launchChrome(launchArgs(p.userData, port));
       const deadline = Date.now() + 20_000;
       while (Date.now() < deadline) {
         st = await browserState(p, port);
@@ -435,12 +424,13 @@ async function closeChrome(p, { polite, stuck = false }) {
   }
   // A `stuck` Chrome that does not quit on Browser.close may be waiting on a stuck helper. Measured with
   // its network service stopped: once the helpers are killed it quits at once and removes its code sign
-  // clone, which a signal to the browser leaves behind. A healthy Chrome that is slow to quit gets
-  // SIGTERM instead, because the network service holds the cookies it has not written yet.
+  // clone, which a signal to the browser leaves behind. A healthy Chrome that is slow to quit is asked
+  // to quit instead, because the network service holds the cookies it has not written yet.
   const steps = polite ? [undefined, ...(stuck ? ["helpers"] : []), "SIGTERM", "SIGKILL"] : ["SIGTERM", "SIGKILL"];
   for (const step of steps) {
     if (step === "helpers") for (const pid of helperPids(p.userData)) killIfAlive(pid);
-    else if (step) for (const proc of findChrome(p.userData)) process.kill(proc.pid, /** @type {NodeJS.Signals} */ (step));
+    else if (step === "SIGTERM") for (const proc of findChrome(p.userData)) platform.askToQuit(proc.pid);
+    else if (step) for (const proc of findChrome(p.userData)) killIfAlive(proc.pid);
     const deadline = Date.now() + 8_000;
     while (findChrome(p.userData).length > 0 && Date.now() < deadline) await sleep(150);
     if (findChrome(p.userData).length === 0) return "stopped";
@@ -485,7 +475,8 @@ export async function withCdp(wsUrl, fn) {
 /** For `baton status`: page count and summed RSS of every process on our profile (overcounts shared pages). @param {Paths} p @param {number} port */
 export async function browserStats(p, port) {
   const flag = `--user-data-dir=${p.userData}`;
-  const rssKB = psLines()
+  const rssKB = platform
+    .processes()
     .filter((l) => l.command.includes(`${flag} `) || l.command.endsWith(flag))
     .reduce((sum, l) => sum + l.rssKB, 0);
   const targets = await pageTargets(port);
@@ -504,50 +495,31 @@ export async function pageTargets(port) {
 }
 
 /**
- * Brings the agent Chrome in front of the user's apps, on the tab `selectTab` selects, for an explicit
- * "show me" from the user or a handOff with raise. Target.activateTarget alone does not always change
- * the frontmost app, so the app is activated by pid; activating by name could pick the user's own
- * Chrome. When it does activate the app, it does so before the pid activation, so the time goes into
- * `raised` first: that tells redirect-opens.jxa the user asked for both (measured: written after
- * activateTarget, the watcher handed a Show window on to the user's Chrome).
+ * Target.activateTarget alone does not always change the frontmost app, so the app is activated by pid
+ * as well.
  * @template T @param {Paths} p @param {() => Promise<T | undefined>} selectTab @returns {Promise<T | undefined>}
  */
 export async function raiseAgentChrome(p, selectTab) {
   fs.writeFileSync(p.raised, String(Date.now()), { mode: 0o600 });
   const selected = await selectTab();
   const [proc] = findChrome(p.userData);
-  if (selected === undefined || !proc || process.platform !== "darwin") return selected;
-  execFileSync("/usr/bin/osascript", [
-    "-l",
-    "JavaScript",
-    "-e",
-    `ObjC.import("AppKit"); $.NSRunningApplication.runningApplicationWithProcessIdentifier(${proc.pid}).activateWithOptions($.NSApplicationActivateIgnoringOtherApps)`,
-  ]);
+  if (selected === undefined || !proc) return selected;
+  platform.raise(proc.pid);
   return selected;
 }
 
-export const REDIRECT_OPENS = fileURLToPath(new URL("redirect-opens.jxa", import.meta.url));
-
-/**
- * Starts `redirect-opens.jxa` for this Chrome unless one already runs for it. Launch Services sends a
- * Dock click, Spotlight or Finder open of Chrome to the agent Chrome when it started first, even while
- * the user's own Chrome runs (measured); the script hands each such open to the user's Chrome.
- * redirect.json is a shortcut like browser.json: a watcher that died is started again by the next call.
- * @param {Paths} p @param {number} chromePid @param {number} port
- */
+/** @param {Paths} p @param {number} chromePid @param {number} port */
 export function redirectOpens(p, chromePid, port) {
-  if (process.platform !== "darwin") return;
+  if (!platform.watchOpens) return;
   try {
     const known = JSON.parse(fs.readFileSync(p.redirect, "utf8"));
     if (known.chrome === chromePid && Number.isInteger(known.pid) && isAlive(known.pid)) return;
   } catch {}
-  const child = spawn("/usr/bin/osascript", ["-l", "JavaScript", REDIRECT_OPENS, String(chromePid), CHROME_APP, String(port), p.raised], { detached: true, stdio: "ignore" });
-  child.on("error", () => {});
-  child.unref();
+  const pid = platform.watchOpens(chromePid, port, p.raised);
   try {
-    if (child.pid === undefined) return;
+    if (pid === undefined) return;
     const tmp = `${p.redirect}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ pid: child.pid, chrome: chromePid }), { mode: 0o600 });
+    fs.writeFileSync(tmp, JSON.stringify({ pid, chrome: chromePid }), { mode: 0o600 });
     fs.renameSync(tmp, p.redirect);
   } catch {
     // Only a shortcut: without it the next call starts a second watcher for the same Chrome.

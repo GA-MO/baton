@@ -1,12 +1,13 @@
 // @ts-check
 
-import { execFile, spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { browserState, cdpPort } from "./browser.js";
 import { cookieCount, readImportRecord, undecryptableCookieHosts } from "./imported.js";
-import { DOMAIN, FULL_DISK_ACCESS, chromeAccess, chromeDeniedMessage } from "./import.js";
-import { ROOT, locate, realpathOrNull } from "./install.js";
+import { DOMAIN, chromeAccess, chromeDeniedMessage } from "./import.js";
+import { ROOT, locate, nodeFor, realpathOrNull } from "./install.js";
+import { platform } from "./platform/index.js";
 import { INSTALL_COMMAND } from "./self-update.js";
 import { AGENTS, linkStates, setup } from "./setup.js";
 import { registrableDomain } from "./sites.js";
@@ -24,7 +25,7 @@ import { registrableDomain } from "./sites.js";
  */
 
 const SQLITE_NOTADB = 26;
-const PATH_LINE = 'export PATH="$HOME/.local/bin:$PATH"';
+const BIN_SHOWN = path.join("~", ".local", "bin");
 export const FIX = "baton doctor --fix";
 const LABELS = /** @type {Record<string, string>} */ ({ chrome: "Google Chrome", install: "Install", command: "Command", path: "PATH", port: "Port", "chrome-profiles": "Chrome profiles", "sign-ins": "Sign-ins" });
 
@@ -49,14 +50,14 @@ export function day(iso, now = new Date()) {
 /** @param {string} file */
 const tildePath = (file) => {
   const home = process.env.HOME ?? "";
-  return home && file.startsWith(`${home}/`) ? `~${file.slice(home.length)}` : file;
+  return home && file.startsWith(`${home}${path.sep}`) ? `~${file.slice(home.length)}` : file;
 };
 
 /** @param {Where} w @returns {Finding} */
 function chrome(w) {
   const dir = path.dirname(w.chromeApp);
   if (fs.existsSync(w.chromeApp)) return pass("chrome", `in ${tildePath(dir)}`, `Google Chrome is in ${dir}`);
-  return manual("chrome", `not found in ${tildePath(dir)}`, `Google Chrome is not in ${path.dirname(w.chromeApp)}`, "Install Google Chrome from https://www.google.com/chrome/", "open https://www.google.com/chrome/");
+  return manual("chrome", `not found in ${tildePath(dir)}`, `Google Chrome is not in ${path.dirname(w.chromeApp)}`, "Install Google Chrome from https://www.google.com/chrome/", platform.chrome.get);
 }
 
 /** @param {string} file @param {string[]} args @param {import("node:child_process").ExecFileOptions} opts */
@@ -71,8 +72,8 @@ async function install() {
   const at = locate();
   if (at.kind === "checkout") return pass("install", `source checkout, Node.js ${process.versions.node}`, `baton runs from a source checkout in ${at.root} on Node.js ${process.versions.node}`);
   const pinned = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).nodeRuntime?.version;
-  const node = path.join(at.current, "node");
-  const runs = realpathOrNull(node) === path.join(at.dir, "node", pinned, "bin", "node") && (await exec(node, ["--version"], { timeout: 10_000 })).ok;
+  const node = nodeFor(at);
+  const runs = realpathOrNull(node) === path.join(at.dir, "node", pinned, ...platform.runtime.binary) && (await exec(node, ["--version"], { timeout: 10_000 })).ok;
   if (runs) return pass("install", `${tildePath(at.dir)}, Node.js ${pinned}`, `baton is installed in ${at.dir} with its own Node.js ${pinned}`);
   return manual("install", `its Node.js ${pinned} does not run`, `The Node.js ${pinned} baton runs on (${node}) is missing or does not run`, "Install baton again", INSTALL_COMMAND);
 }
@@ -124,28 +125,14 @@ function desktopProblem(name, launcher) {
 
 /** @param {Where} w @returns {Promise<Finding>} */
 async function onPath(w) {
-  // Detached, so the interactive zsh cannot take the terminal from doctor while its rows still draw.
-  const shell = await exec("/bin/zsh", ["-lic", 'print -r -- "$PATH"'], { env: { HOME: w.home, USER: process.env.USER ?? "" }, timeout: 10_000, detached: true });
-  const dirs = (shell.stdout.trim().split("\n").at(-1) ?? "").split(":");
+  const shell = platform.shellPath;
   const bin = path.join(w.home, ".local", "bin");
-  if (dirs.includes(bin)) return pass("path", "~/.local/bin on PATH", "~/.local/bin is on your PATH");
-  const zprofile = path.join(w.home, ".zprofile");
-  if (readOrEmpty(zprofile).includes(PATH_LINE)) {
-    return manual("path", "set in ~/.zprofile, lost by a new zsh", "~/.zprofile adds ~/.local/bin to PATH, but a new zsh still does not have it", "Look for a line in ~/.zshrc, ~/.zprofile or ~/.zlogin that sets PATH after it, and add ~/.local/bin there", "grep -sn PATH ~/.zprofile ~/.zshrc ~/.zlogin");
-  }
-  return auto("path", "~/.local/bin not on PATH", "~/.local/bin is not on your PATH, so new terminals and agents do not find baton", `${FIX} adds it in ~/.zprofile; then open a new terminal and restart your agent`, () => {
-    fs.appendFileSync(zprofile, `\n${PATH_LINE}\n`);
+  if (await shell.has(w.home, bin)) return pass("path", `${BIN_SHOWN} on PATH`, `${BIN_SHOWN} is on your PATH`);
+  if (shell.lost?.persisted(w.home, bin)) return manual("path", shell.lost.brief, shell.lost.what, shell.lost.fix, shell.lost.command);
+  return auto("path", `${BIN_SHOWN} not on PATH`, `${BIN_SHOWN} is not on your PATH, so new terminals and agents do not find baton`, `${FIX} adds it in ${shell.where}; then open a new terminal and restart your agent`, () => {
+    shell.persist(w.home, bin);
     return { restart: "your terminal and your agent" };
   });
-}
-
-/** @param {string} file */
-function readOrEmpty(file) {
-  try {
-    return fs.readFileSync(file, "utf8");
-  } catch {
-    return "";
-  }
 }
 
 /** @param {Where} w @returns {Promise<Finding>} */
@@ -166,33 +153,26 @@ async function port(w) {
     case "unresponsive":
       return manual("port", `agent Chrome (pid ${st.pid}) not answering`, `The agent Chrome (pid ${st.pid}) does not answer on its debugging port`, "Stop it; the next run starts a new one", "baton stop");
     case "port-conflict": {
-      const holder = listener(wanted);
-      return manual("port", `${wanted} taken by ${holder ?? "another program"}`, `Port ${wanted} is in use by ${holder ?? "another program"}, so the agent Chrome cannot start`, `Quit ${holder ?? "that program"}, or give baton another port with BATON_PORT=${wanted + 1}`, `lsof -nP -iTCP:${wanted} -sTCP:LISTEN`);
+      const holder = platform.listenerOn(wanted);
+      return manual("port", `${wanted} taken by ${holder ?? "another program"}`, `Port ${wanted} is in use by ${holder ?? "another program"}, so the agent Chrome cannot start`, `Quit ${holder ?? "that program"}, or give baton another port with BATON_PORT=${wanted + 1}`, platform.listenerCommand(wanted));
     }
   }
-}
-
-/** @param {number} port */
-function listener(port) {
-  const out = spawnSync("/usr/sbin/lsof", ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-Fpc"], { encoding: "utf8", timeout: 5_000 }).stdout ?? "";
-  const pid = /^p(\d+)$/m.exec(out)?.[1];
-  const name = /^c(.+)$/m.exec(out)?.[1];
-  return pid && name ? `${name} (pid ${pid})` : null;
 }
 
 /** @param {Where} w @returns {Finding} */
 function chromeProfiles(w) {
   const access = chromeAccess(w.chromeDir);
   if (access.state === "readable") return pass("chrome-profiles", "readable", "baton can read your Chrome profiles from here, to list them and their sites");
-  if (access.state === "missing") return off("chrome-profiles", "none yet", `There are no Chrome profiles in ${w.chromeDir} yet`, "open -a 'Google Chrome'");
+  if (access.state === "missing") return off("chrome-profiles", "none yet", `There are no Chrome profiles in ${w.chromeDir} yet`, platform.chrome.open);
   const { name, agentApp } = access.host;
   const denied = chromeDeniedMessage(w.chromeDir, name);
-  if (!agentApp) return manual("chrome-profiles", `${name} has no Full Disk Access`, `${denied}. baton import needs it`, `In System Settings, Privacy & Security, Full Disk Access, turn on ${name}, then quit and reopen it`, FULL_DISK_ACCESS);
+  const { grant, fix, command } = platform.profilesDenied;
+  if (!agentApp) return manual("chrome-profiles", `${name} has no ${grant}`, `${denied}. baton import needs it`, fix(name), command);
   return off(
     "chrome-profiles",
-    `${name} has no Full Disk Access`,
-    `${denied}. Only listing your profiles and sites from ${name} needs it. Run baton import yourself in a terminal that has Full Disk Access: from one without it, every Chrome file is unreadable`,
-    FULL_DISK_ACCESS,
+    `${name} has no ${grant}`,
+    `${denied}. Only listing your profiles and sites from ${name} needs it. Run baton import yourself in a terminal that has ${grant}: from one without it, every Chrome file is unreadable`,
+    command,
   );
 }
 
@@ -204,11 +184,13 @@ function importableSites(hosts) {
 
 /** @param {Where} w @returns {Promise<Finding>} */
 async function signIns(w) {
-  const cookies = path.join(w.p.userData, "Default", "Cookies");
+  const cookies = path.join(w.p.userData, "Default", ...platform.cookiesFile);
   // Only a file that is not a database means an empty start: a locked file or a hot journal is Chrome mid-write.
   const dropped = await undecryptableCookieHosts(cookies).catch((/** @type {Error & { errcode?: number }} */ e) => (e.errcode === SQLITE_NOTADB ? e : []));
+  const signIns = platform.signIns;
   if (dropped instanceof Error)
-    return manual("sign-ins", "cookies unreadable", `The agent browser's cookies cannot be read (${dropped.message} in ${cookies}), so the agent Chrome starts with none`, "Run baton stop, then baton import again for the sites you need", "baton stop && baton import --only github.com");
+    return manual("sign-ins", "cookies unreadable", `The agent browser's cookies cannot be read (${dropped.message} in ${cookies}), so the agent Chrome starts with none`, "Run baton stop, then baton import again for the sites you need", `baton stop${platform.then}baton import --only github.com`);
+  if (!signIns.copied) return pass("sign-ins", "made in the agent's window", `${signIns.why}. ${signIns.instead}`);
   if (dropped.length) {
     const sites = importableSites(dropped);
     return manual(
@@ -216,12 +198,12 @@ async function signIns(w) {
       `${cookieCount(dropped.length)} the agent Chrome will delete`,
       `${cookieCount(dropped.length)} in the agent browser ${dropped.length === 1 ? "uses" : "use"} a key the agent Chrome does not read, so it deletes them and the other cookies of their sites when it starts, and those sites sign the agent out. If they come back after an import, this Chrome version ignores the switch that turns its second cookie key off: run baton update`,
       sites.length ? "Quit the agent Chrome and import those sites again" : "Sign in to those sites again in the agent browser",
-      sites.length ? `baton stop && baton import --only ${sites.join(",")}` : null,
+      sites.length ? `baton stop${platform.then}baton import --only ${sites.join(",")}` : null,
     );
   }
   const record = readImportRecord(w.p.imported);
   if (record) return pass("sign-ins", `imported ${day(record.at)} from ${record.from}`, `The agent browser has sign-ins imported from your Chrome profile "${record.from}" on ${record.at}`);
-  return off("sign-ins", "none imported", "The agent browser has none of your sign-ins; copy a site's sign-in yourself in Terminal, not through an agent", "baton import --only github.com");
+  return off("sign-ins", "none imported", `The agent browser has none of your sign-ins; copy a site's sign-in yourself in ${platform.terminal}, not through an agent`, "baton import --only github.com");
 }
 
 /** @param {string} id */

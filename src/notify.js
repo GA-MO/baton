@@ -1,13 +1,9 @@
 // @ts-check
-// osascript is the one sender every Mac has without an app bundle; macOS lists its notifications under
-// Script Editor.
-
-import { spawn } from "node:child_process";
+import { platform } from "./platform/index.js";
 
 /** @typedef {{ title: string, subtitle: string, message: string }} Notification */
 
 const MESSAGE_MAX = 300;
-const SCRIPT = ["on run argv", "display notification (item 3 of argv) with title (item 1 of argv) subtitle (item 2 of argv)", "end run"];
 
 /**
  * @param {{ reason: string, url: string | undefined, agent: string, spaceId: number }} help @returns {Notification}
@@ -29,16 +25,9 @@ function siteOf(url) {
 }
 
 /** @param {Notification} n */
-export function notificationArgs(n) {
-  return [...SCRIPT.flatMap((line) => ["-e", line]), "--", n.title, n.subtitle, n.message];
-}
-
-/** @param {Notification} n */
 export function postNotification(n) {
   if (process.env.BATON_NOTIFY === "off") return;
   try {
-    spawn("/usr/bin/osascript", notificationArgs(n), { detached: true, stdio: "ignore" })
-      .on("error", () => {})
-      .unref();
+    platform.notify(n);
   } catch {}
 }

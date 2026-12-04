@@ -1,9 +1,10 @@
 // @ts-check
+import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { tempDir } from "./tmp.js";
 
-const BIN = new URL("../bin/baton.js", import.meta.url).pathname;
+const BIN = fileURLToPath(new URL("../bin/baton.js", import.meta.url));
 
 /** Runs the real CLI against a throwaway BATON_HOME. @param {string[]} args @param {Record<string, string>} [env] */
 export function baton(args, env = {}) {

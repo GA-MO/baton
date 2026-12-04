@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BatonError } from "./errors.js";
+import { platform } from "./platform/index.js";
 import { isAlive } from "./store.js";
 
 export const ROOT = fs.realpathSync(fileURLToPath(new URL("..", import.meta.url)));
@@ -38,7 +39,22 @@ export function linkRoot(install = locate()) {
 }
 
 export function nodeFor(install = locate()) {
-  return install.kind === "cli" ? path.join(install.current, "node") : process.execPath;
+  return install.kind === "cli" ? path.join(install.current, ...platform.runtime.through) : process.execPath;
+}
+
+/**
+ * Windows refuses a rename onto a directory, a junction included, so there the old link goes first.
+ * @param {string} tmp @param {string} file
+ */
+export function replaceLink(tmp, file) {
+  try {
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    const code = /** @type {NodeJS.ErrnoException} */ (e).code;
+    if ((code !== "EPERM" && code !== "EEXIST") || !fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) throw e;
+    fs.unlinkSync(file);
+    fs.renameSync(tmp, file);
+  }
 }
 
 /** @param {string} message */
@@ -63,14 +79,15 @@ function checkedManifest(pkg, version) {
   if (!manifest) throw fail("baton-cli.tar.gz has no baton/package.json. Nothing was installed.");
   if (manifest.version !== version) throw fail(`baton-cli.tar.gz holds baton ${manifest.version}, not ${version}. Nothing was installed.`);
   const runtime = manifest.nodeRuntime;
-  if (typeof runtime?.version !== "string" || !SEMVER.test(runtime.version) || typeof runtime.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(runtime.sha256)) {
+  const sha256 = runtime?.[platform.runtime.pin];
+  if (typeof runtime?.version !== "string" || !SEMVER.test(runtime.version) || typeof sha256 !== "string" || !/^[0-9a-f]{64}$/.test(sha256)) {
     throw fail(`baton ${version} does not name the Node.js it runs on. Nothing was installed.`);
   }
-  return { version: runtime.version, sha256: runtime.sha256 };
+  return { version: runtime.version, sha256 };
 }
 
 /** @param {string} version */
-export const nodeArchiveName = (version) => `node-v${version}-darwin-arm64.tar.gz`;
+export const nodeArchiveName = (version) => platform.runtime.archive(version);
 
 /** @typedef {{ kind: "download", dist: string } | { kind: "local", archive: string, shasums: string }} NodeSource */
 
@@ -98,7 +115,8 @@ async function nodeArchive(runtime, source) {
 /** @param {string} dir @param {NodeRuntime} runtime @param {NodeSource} source */
 async function ensureNode(dir, runtime, source) {
   const target = path.join(dir, "node", runtime.version);
-  if (isExecutable(path.join(target, "bin", "node"))) return;
+  const binary = (/** @type {string} */ root) => path.join(root, ...platform.runtime.binary);
+  if (isExecutable(binary(target))) return;
   const name = nodeArchiveName(runtime.version);
   const { bytes, shasums } = await nodeArchive(runtime, source);
   const actual = createHash("sha256").update(bytes).digest("hex");
@@ -108,10 +126,13 @@ async function ensureNode(dir, runtime, source) {
   }
   const staging = freshStaging(path.join(dir, "node"), runtime.version);
   try {
-    const top = name.replace(/\.tar\.gz$/, "");
-    const tar = spawnSync("tar", ["-xzf", "-", "-C", staging, "--strip-components", "1", `${top}/bin/node`, `${top}/LICENSE`], { input: bytes, encoding: "utf8" });
-    if (tar.status !== 0 || !isExecutable(path.join(staging, "bin", "node"))) throw fail(`${name} would not unpack: ${(tar.stderr || "").trim()}. Nothing was installed.`);
-    renameOrAdopt(staging, target, () => isExecutable(path.join(target, "bin", "node")));
+    const top = name.replace(/\.(tar\.gz|zip)$/, "");
+    const archive = path.join(staging, name);
+    fs.writeFileSync(archive, bytes);
+    const tar = spawnSync(platform.tar, ["-xf", archive, "-C", staging, "--strip-components", "1", ...platform.runtime.members.map((m) => `${top}/${m}`)], { encoding: "utf8" });
+    fs.rmSync(archive, { force: true });
+    if (tar.status !== 0 || !isExecutable(binary(staging))) throw fail(`${name} would not unpack: ${(tar.stderr || tar.error?.message || "").trim()}. Nothing was installed.`);
+    renameOrAdopt(staging, target, () => isExecutable(binary(target)));
   } finally {
     fs.rmSync(staging, { recursive: true, force: true });
   }
@@ -163,20 +184,20 @@ export async function installArchive(realDir, archive, version, source) {
   const target = path.join(versions, version);
   const staging = freshStaging(versions, version);
   try {
-    const tar = spawnSync("tar", ["-xzf", "-", "-C", staging], { input: archive, encoding: "utf8" });
+    const tar = spawnSync(platform.tar, ["-xzf", "-", "-C", staging], { input: archive, encoding: "utf8" });
     if (tar.status !== 0) throw fail(`baton-cli.tar.gz would not unpack: ${(tar.stderr || tar.error?.message || "").trim()}. Nothing was installed.`);
     const pkg = path.join(staging, "baton");
     const runtime = checkedManifest(pkg, version);
     await ensureNode(dir, runtime, source);
-    fs.symlinkSync(path.join("..", "..", "node", runtime.version, "bin", "node"), path.join(pkg, "node"));
+    platform.runtime.link(pkg, dir, runtime.version);
     const previous = realpathOrNull(path.join(dir, "current"));
     const result = previous === target ? "unchanged" : "installed";
     if (result === "installed") {
-      renameOrAdopt(pkg, target, () => manifestAt(target)?.version === version && isExecutable(path.join(target, "node")));
+      renameOrAdopt(pkg, target, () => manifestAt(target)?.version === version && isExecutable(path.join(target, ...platform.runtime.through)));
       const link = path.join(dir, `current.${process.pid}.tmp`);
       fs.rmSync(link, { force: true });
-      fs.symlinkSync(path.join("versions", version), link);
-      fs.renameSync(link, path.join(dir, "current"));
+      fs.symlinkSync(path.join("versions", version), link, "junction");
+      replaceLink(link, path.join(dir, "current"));
     }
     prune(dir, [target, previous, ROOT, ...runningRoots(dir)]);
     return result;
@@ -230,12 +251,12 @@ function prune(dir, keep) {
     if (isLiveStaging(name)) continue;
     const file = path.join(versions, name);
     if (!keep.includes(file)) fs.rmSync(file, { recursive: true, force: true });
-    else used.add(realpathOrNull(path.join(file, "node")));
+    else used.add(realpathOrNull(path.join(file, ...platform.runtime.through)));
   }
   const nodes = path.join(dir, "node");
   for (const name of fs.readdirSync(nodes)) {
     if (isLiveStaging(name)) continue;
     const file = path.join(nodes, name);
-    if (!used.has(path.join(file, "bin", "node"))) fs.rmSync(file, { recursive: true, force: true });
+    if (!used.has(path.join(file, ...platform.runtime.binary))) fs.rmSync(file, { recursive: true, force: true });
   }
 }

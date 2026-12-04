@@ -1,6 +1,9 @@
 // @ts-check
 
+import { platform } from "./platform/index.js";
 import { ADDED, Board, DANGER, GLOW, LIVE, Term, fit, defang, wrap } from "./ui.js";
+
+const COOKIES_DROPPED = platform.signIns.copied ? platform.signIns.dropped : platform.signIns.why;
 
 /** @param {string} iso */
 const localMinute = (iso) => {
@@ -148,7 +151,7 @@ export function agentsLines(t, version, agents) {
   for (const a of agents) {
     const what = a.kind === "skill" ? "skill" : "MCP server";
     if (a.installed) board.pass(a.id, `${what} installed${a.via === "extension" ? " (extension)" : ""} · ${a.path}`);
-    else board.skip(a.id, a.detected ? `found, ${what} not installed` : "not found on this Mac");
+    else board.skip(a.id, a.detected ? `found, ${what} not installed` : `not found on ${platform.machine}`);
   }
   board.close();
   t.print([""]);
@@ -176,7 +179,7 @@ export function setupLines(t, version, r, nameOf) {
   t.print(t.closing(failing ? `${failing} of ${rows.length} could not be linked.` : "Baton is linked.", [], restart));
 }
 
-/** @typedef {{ name: string, unit: string, status: "imported", count: number, undecryptable?: number } | { name: string, unit: string, status: "missing" }} ImportItem */
+/** @typedef {{ name: string, unit: string, status: "imported", count: number, undecryptable?: number } | { name: string, unit: string, status: "absent" } | { name: string, unit: string, status: "unavailable", why: string }} ImportItem */
 
 /** @param {Term} t @param {Board} board @param {{ perDomain: Map<string, number>, items: ImportItem[], destination: string }} r @param {{ kind: "all", except: string[] } | { kind: "only", domains: string[] }} filter */
 export function importDone(t, board, r, filter) {
@@ -185,9 +188,10 @@ export function importDone(t, board, r, filter) {
   const items = new Board(t, r.items.map((i) => ({ key: i.name, label: i.unit })));
   for (const i of r.items) {
     if (i.status === "imported") {
-      if (i.undecryptable) items.fail(i.name, `${i.count} copied; ${i.undecryptable} left out`, "the agent Chrome cannot decrypt them: Chrome 158 and later encrypts cookies with another key in a profile outside Chrome's own folder. Sign in to those sites in the agent browser instead");
+      if (i.undecryptable) items.fail(i.name, `${i.count} copied; ${i.undecryptable} left out`, `the agent Chrome cannot decrypt them: ${COOKIES_DROPPED}. Sign in to those sites in the agent browser instead`);
       else items.pass(i.name, `${i.count} copied`);
-    } else items.skip(i.name, "not in this Chrome profile, left unchanged");
+    } else if (i.status === "unavailable") items.skip(i.name, "not copied, left unchanged", i.why);
+    else items.skip(i.name, "not in this Chrome profile, left unchanged");
   }
   t.print([""]);
   items.close();

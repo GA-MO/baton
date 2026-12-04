@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
-import { helpNotification, notificationArgs, postNotification } from "../src/notify.js";
+import { helpNotification, postNotification } from "../src/notify.js";
+import { notificationArgs } from "../src/platform/darwin.js";
 
 const help = (/** @type {string | undefined} */ url, reason = "Enter the code sent to your phone") => helpNotification({ reason, url, agent: "Claude", spaceId: 7 });
 

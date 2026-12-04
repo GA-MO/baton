@@ -1,5 +1,5 @@
 // @ts-check
-// On-disk state under BATON_HOME (default ~/Library/Application Support/Baton):
+// On-disk state under BATON_HOME (default ~/Library/Application Support/Baton, %LOCALAPPDATA%\Baton on Windows):
 //   user-data/          the agent Chrome profile (site data imported here)
 //   downloads/          Chrome's download.default_directory
 //   spaces/<id>.json    one SpaceRecord per live task space
@@ -22,10 +22,10 @@
 //   cache/              Node compile cache
 
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { removeActions } from "./actions.js";
 import { BatonError } from "./errors.js";
+import { platform } from "./platform/index.js";
 
 /** @typedef {"user" | "stopped" | null} Control */
 /** @typedef {"running" | "waiting" | "idle" | "stopped"} SpaceState */
@@ -56,13 +56,8 @@ export class SpaceBusyError extends BatonError {
   }
 }
 
-/** Where Baton keeps its data when BATON_HOME is not set. Baton runs on macOS only; on Windows this would be %APPDATA%\Baton. */
-function defaultHome() {
-  return path.join(os.homedir(), "Library", "Application Support", "Baton");
-}
-
 export function batonHome() {
-  return path.resolve(process.env.BATON_HOME || defaultHome());
+  return path.resolve(process.env.BATON_HOME || platform.defaultHome());
 }
 
 /** @param {string} home */

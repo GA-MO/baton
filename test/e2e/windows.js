@@ -1,4 +1,5 @@
 // @ts-check
+import { fileURLToPath } from "node:url";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -26,7 +27,7 @@ const mainChromes = () =>
     });
 const tool = (/** @type {string} */ name) => {
   const bin = path.join(SCRATCH, `baton-${name}`);
-  const src = new URL(`${name}.swift`, import.meta.url).pathname;
+  const src = fileURLToPath(new URL(`${name}.swift`, import.meta.url));
   if (!fs.existsSync(bin) || fs.statSync(bin).mtimeMs < fs.statSync(src).mtimeMs) execFileSync("/usr/bin/swiftc", ["-O", "-o", bin, src]);
   return bin;
 };

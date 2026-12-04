@@ -14,13 +14,14 @@
 // app the user was in.
 // Prints one JSON line per check and exits 1 if any fails.
 //   BATON_HOME=<scratch dir> BATON_PORT=9596 node test/e2e/opens.js
+import { fileURLToPath } from "node:url";
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { USERS_CHROME_FLAGS, quitChrome, scratchEnv, sleep } from "./harness.js";
 
 const { home, port, env } = scratchEnv();
-const HERE = path.dirname(new URL(import.meta.url).pathname);
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SCRATCH = path.dirname(home);
 const CLONE = path.join(SCRATCH, "baton-chrome-clone.app");
 const BIN = `${CLONE}/Contents/MacOS/Google Chrome`;

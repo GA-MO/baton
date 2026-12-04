@@ -3,12 +3,12 @@
 // the SiteFilter allows. Each importable item is one entry in ITEMS. Cookie values stay encrypted.
 // Nothing reads the Keychain, Login Data, Web Data, or Local/Session Storage.
 
-import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { BatonError } from "./errors.js";
 import { isProfileInUse } from "./browser.js";
+import { platform } from "./platform/index.js";
 import { BOOKMARKS_SNAPSHOT, HISTORY_SNAPSHOT, IMPORT_RECORD, UNDECRYPTABLE_COOKIE, loadSqlite, writeHistorySnapshot } from "./imported.js";
 import { ensureDirs } from "./store.js";
 
@@ -22,7 +22,7 @@ export class ImportError extends BatonError {
   }
 }
 
-export const DEFAULT_CHROME_DIR = path.join(os.homedir(), "Library", "Application Support", "Google", "Chrome");
+export const DEFAULT_CHROME_DIR = platform.chrome.profiles;
 
 export const DOMAIN = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 
@@ -78,7 +78,7 @@ export function urlAllowed(filter, url) {
  * One importable thing in a Chrome profile. `build` writes the filtered copy of `source` to the temp
  * path that `stage` hands out and returns how many entries it kept. `name` is its key in `import --json`.
  * @typedef {{ count: number, undecryptable?: number }} Built
- * @typedef {{ name: string, source: string, unit: string, build: (ctx: BuildContext) => Promise<Built> }} ImportItem
+ * @typedef {{ name: string, source: string, unit: string, unavailable?: string, build: (ctx: BuildContext) => Promise<Built> }} ImportItem
  * @typedef {{ src: string, dst: string, importedDir: string, filter: SiteFilter, stage: (target: string, extraRemovals?: string[]) => string }} BuildContext
  * `dst` is where the item lands in the agent profile; `stage(target)` registers an absolute target path
  * and returns the temp path to build it at.
@@ -91,6 +91,7 @@ export function urlAllowed(filter, url) {
  */
 function sqliteItem(spec) {
   return async (ctx) => {
+    fs.mkdirSync(path.dirname(ctx.dst), { recursive: true, mode: 0o700 });
     const tmp = ctx.stage(ctx.dst, ["-journal", "-wal", "-shm"].map((s) => ctx.dst + s));
     await sqliteBackup(ctx.src, tmp);
     const { DatabaseSync } = await loadSqlite();
@@ -148,16 +149,21 @@ const quoteId = (id) => `"${id.replace(/"/g, '""')}"`;
  * `-wal` while none of them changes, which is what Chrome would leave after a crash, and backs up from that
  * copy: SQLite rolls back a hot journal and replays the WAL, so the result is the last committed state.
  * `immutable=1` is not used because it ignores both files: it reads half-written transactions and misses
- * commits still in the WAL.
+ * commits still in the WAL. Chrome on Windows opens them so no other program can read them at all,
+ * which the copy finds out as EBUSY.
  * @param {string} src @param {string} dst
  */
 export async function sqliteBackup(src, dst) {
   if (dst.includes("'")) throw new ImportError(`BATON_HOME must not contain a single quote: ${dst}`);
   try {
-    backupFrom(`${fileUri(src)}?mode=ro`, dst);
+    await platform.backupDatabase(src, dst, true);
     return;
   } catch (e) {
-    if (!/database is locked/.test(String(/** @type {{ stderr?: unknown }} */ (e).stderr))) throw e;
+    const said = /** @type {{ stderr?: unknown, message?: unknown }} */ (e);
+    if (!/database is locked/.test(String(said.stderr ?? said.message))) {
+      assertNotHeld(src);
+      throw e;
+    }
   }
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "baton-sqlite-"));
   try {
@@ -170,19 +176,26 @@ export async function sqliteBackup(src, dst) {
         for (const s of parts) copyIfPresent(src + s, copy + s);
       },
     );
-    backupFrom(fileUri(copy), dst);
+    await platform.backupDatabase(copy, dst, false);
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
   }
 }
 
-/** @param {string} uri @param {string} dst */
-function backupFrom(uri, dst) {
-  execFileSync("/usr/bin/sqlite3", [uri, `.backup '${dst}'`], { stdio: ["ignore", "ignore", "pipe"] });
-}
+/** @param {NodeJS.ErrnoException} e @returns {e is NodeJS.ErrnoException & { path: string }} */
+const isHeld = (e) => e?.code === "EBUSY" && typeof e.path === "string";
 
 /** @param {string} file */
-const fileUri = (file) => `file:${encodeURI(file).replace(/\?/g, "%3F").replace(/#/g, "%23")}`;
+const heldByChrome = (file) => new ImportError(`Google Chrome is open and holds ${file}, so nothing can read it; quit Google Chrome, then import again`);
+
+/** @param {string} file */
+function assertNotHeld(file) {
+  try {
+    fs.closeSync(fs.openSync(file, "r"));
+  } catch (e) {
+    if (isHeld(/** @type {NodeJS.ErrnoException} */ (e))) throw heldByChrome(file);
+  }
+}
 
 /** @param {string} from @param {string} to */
 function copyIfPresent(from, to) {
@@ -208,8 +221,9 @@ function stamp(file) {
 export const ITEMS = [
   {
     name: "cookies",
-    source: "Cookies",
+    source: path.join(...platform.cookiesFile),
     unit: "cookies",
+    ...(platform.signIns.copied ? {} : { unavailable: `${platform.signIns.why}. ${platform.signIns.instead}` }),
     build: sqliteItem({
       rules: [{ table: "meta", keep: "all" }, { table: "cookies", column: "host_key", holds: "host" }],
       count: "SELECT count(*) AS n FROM cookies",
@@ -379,8 +393,6 @@ export function filterBookmarks(file, filter) {
 
 const PROFILE_DIR = /^(Default|Profile (\d+))$/;
 
-export const FULL_DISK_ACCESS = `open "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"`;
-
 /**
  * macOS lets only apps the user allowed read another app's data, and Chrome's folder carries that
  * protection: reading it fails with EPERM, while stat works.
@@ -393,14 +405,14 @@ export function chromeAccess(chromeDir) {
   } catch (e) {
     const code = /** @type {NodeJS.ErrnoException} */ (e).code;
     if (code === "ENOENT") return { state: "missing" };
-    if (code === "EPERM" || code === "EACCES") return { state: "denied", host: hostApp(process.env) };
+    if (code === "EPERM" || code === "EACCES") return { state: "denied", host: platform.hostApp(process.env) };
     throw e;
   }
 }
 
 /** @param {string} chromeDir @param {string} app */
 export function chromeDeniedMessage(chromeDir, app) {
-  return `macOS does not let ${app} read Google Chrome's profiles in ${chromeDir}. Give ${app} Full Disk Access: run ${FULL_DISK_ACCESS}, turn on ${app}, then quit and reopen it`;
+  return platform.profilesDenied.message(chromeDir, app);
 }
 
 /** @param {string} chromeDir */
@@ -410,28 +422,7 @@ function assertChromeReadable(chromeDir) {
   if (access.state === "denied") throw new BatonError("error", chromeDeniedMessage(chromeDir, access.host.name));
 }
 
-/**
- * `agentApp`: an agent's own app, whose shell the user does not run `baton import` in. Only Claude
- * Desktop is known: its shells carry its bundle id (measured on macOS 27.0.1).
- * @typedef {{ name: string, agentApp: boolean }} Host
- */
-const AGENT_APPS = new Set(["com.anthropic.claudefordesktop"]);
-
-/**
- * The app macOS asks about for this process: the one that started it, named by the bundle id macOS
- * puts in its environment, such as Terminal, iTerm or Claude.
- * @param {NodeJS.ProcessEnv} env @returns {Host}
- */
-export function hostApp(env) {
-  const id = env.__CFBundleIdentifier;
-  const agentApp = id !== undefined && AGENT_APPS.has(id);
-  if (id && /^[\w.-]+$/.test(id)) {
-    const found = spawnSync("/usr/bin/mdfind", [`kMDItemCFBundleIdentifier == '${id}'`], { encoding: "utf8", timeout: 2000 }).stdout?.split("\n").find((l) => l.endsWith(".app"));
-    if (found) return { name: path.basename(found, ".app"), agentApp };
-  }
-  const name = env.TERM_PROGRAM === "Apple_Terminal" ? "Terminal" : env.TERM_PROGRAM?.replace(/\.app$/, "") || "the app you run baton in";
-  return { name, agentApp };
-}
+/** @typedef {{ name: string, agentApp: boolean }} Host */
 
 /** `lastUsed` marks the profile Chrome opened last, the likely one to import from. @param {string} chromeDir */
 export function listChromeProfiles(chromeDir) {
@@ -459,7 +450,7 @@ export function chromeProfileDir(chromeDir, fromProfile) {
 }
 
 /**
- * @typedef {{ name: string, unit: string, status: "imported" } & Built | { name: string, unit: string, status: "absent" }} ItemResult
+ * @typedef {{ name: string, unit: string, status: "imported" } & Built | { name: string, unit: string, status: "absent" } | { name: string, unit: string, status: "unavailable", why: string }} ItemResult
  */
 
 /**
@@ -489,6 +480,10 @@ export async function importProfile(p, req) {
   const results = [];
   try {
     for (const item of ITEMS) {
+      if (item.unavailable) {
+        results.push({ name: item.name, unit: item.unit, status: "unavailable", why: item.unavailable });
+        continue;
+      }
       const src = path.join(srcDir, item.source);
       if (!fs.existsSync(src)) {
         results.push({ name: item.name, unit: item.unit, status: "absent" });
@@ -503,11 +498,12 @@ export async function importProfile(p, req) {
     if (isProfileInUse(p)) throw new ImportError("the agent browser started during the import; nothing was changed. Run `baton stop` and import again");
   } catch (e) {
     for (const s of staged) fs.rmSync(s.tmp, { recursive: true, force: true });
-    throw e;
+    const err = /** @type {NodeJS.ErrnoException} */ (e);
+    throw isHeld(err) ? heldByChrome(err.path) : e;
   }
   for (const s of staged) commit(s.tmp, s.dst, s.extraRemovals);
   const cookies = results.find((r) => r.name === "cookies")?.status === "imported";
-  return { destination: dstDir, items: results, perDomain: cookies ? await cookiesPerDomain(path.join(dstDir, "Cookies"), req.filter) : new Map() };
+  return { destination: dstDir, items: results, perDomain: cookies ? await cookiesPerDomain(path.join(dstDir, ...platform.cookiesFile), req.filter) : new Map() };
 }
 
 /** Files are replaced by one rename(2). A directory is swapped through `<dst>.old`, which the next import clears. @param {string} tmp @param {string} dst @param {string[]} extraRemovals */

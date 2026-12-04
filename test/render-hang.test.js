@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { lastRenderHang, recordRenderHang } from "../src/render-hang.js";
 import { status } from "../src/status.js";
 import { ensureDirs, paths } from "../src/store.js";
-import { tempDir } from "./tmp.js";
+import { POSIX_MODES, tempDir } from "./tmp.js";
 
 function home() {
   const p = paths(tempDir("baton-hang-"));
@@ -39,7 +39,7 @@ test("a Chrome that does not answer at all still leaves evidence that says so, w
     const file = await recordRenderHang(p, { pid: 2 ** 22 + 7, port }, { ok: false, ms: 10_004, title: "" });
     assert.ok(Date.now() - started < 2000, `took ${Date.now() - started} ms`);
     assert.equal(path.dirname(file), p.diagnostics);
-    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+    if (POSIX_MODES) assert.equal(fs.statSync(file).mode & 0o777, 0o600);
     const e = JSON.parse(fs.readFileSync(file, "utf8"));
     assert.deepEqual(e.check, { waitedMs: 10_004, title: "", error: null });
     assert.deepEqual(e.processes, [], "no Chrome runs on this profile");
@@ -112,7 +112,7 @@ test("a diagnostics path that is not a directory fails the save, which the resta
   assert.equal(lastRenderHang(p), null);
 });
 
-test("an unreadable diagnostics directory shows as an error in status and leaves the rest of status working", async () => {
+test("an unreadable diagnostics directory shows as an error in status and leaves the rest of status working", { skip: !POSIX_MODES && "Windows has no mode bits that make a folder unreadable" }, async () => {
   const p = home();
   fs.mkdirSync(p.diagnostics, { mode: 0o000 });
   try {

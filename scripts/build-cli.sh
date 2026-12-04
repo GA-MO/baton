@@ -10,7 +10,7 @@ mkdir -p "$STAGE"
 cp -R bin src skill package.json package-lock.json updater.pub "$STAGE/"
 (
     cd "$STAGE"
-    PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error
+    PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --omit=dev --ignore-scripts --no-bin-links --no-audit --no-fund --loglevel=error
 )
 rm -f "$STAGE/package-lock.json"
 

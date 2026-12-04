@@ -222,8 +222,8 @@ test("the helper processes start from a checkout whose path has a space in it", 
   fs.mkdirSync(root, { recursive: true });
   fs.cpSync(new URL("../src", import.meta.url), path.join(root, "src"), { recursive: true });
   fs.copyFileSync(new URL("../package.json", import.meta.url), path.join(root, "package.json"));
-  const browser = await import(pathToFileURL(path.join(root, "src", "browser.js")).href);
+  const darwin = await import(pathToFileURL(path.join(root, "src", "platform", "darwin.js")).href);
   const overlay = await import(pathToFileURL(path.join(root, "src", "overlay.js")).href);
-  assert.ok(fs.existsSync(browser.REDIRECT_OPENS), browser.REDIRECT_OPENS);
+  assert.ok(fs.existsSync(darwin.REDIRECT_OPENS), darwin.REDIRECT_OPENS);
   assert.ok(fs.existsSync(overlay.LISTENER_ENTRY), overlay.LISTENER_ENTRY);
 });

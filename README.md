@@ -8,12 +8,12 @@
 
 <p align="center">
   Let your coding agent use the sites you are signed in to, in your own Chrome, without handing it your browser.<br>
-  A command-line tool for macOS: its own Chrome profile, with only the sign-ins you choose.
+  A command-line tool for macOS and Windows: its own Chrome profile, with only the sign-ins you choose.
 </p>
 
 <p align="center">
   <a href="https://github.com/GA-MO/baton/releases/latest"><img src="https://img.shields.io/github/v/release/GA-MO/baton?label=release&color=f0b45c" alt="release"></a>
-  <img src="https://img.shields.io/badge/platform-macOS%20Apple%20Silicon-bcc0ca" alt="macOS on Apple Silicon">
+  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows-bcc0ca" alt="macOS on Apple Silicon and Windows on x64">
   <img src="https://img.shields.io/badge/runtime-Node.js-feeae1" alt="Node.js">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-c0cef2" alt="MIT"></a>
 </p>
@@ -40,23 +40,25 @@ Your agent asks for a browser, Baton opens one. Claude Code, Codex, Grok Build (
 
 Each task gets its own *task space*: background Chrome windows on a separate profile that never take focus from the app you are typing in. While the agent works, every page of a task space wears an amber light along its edge that swells on the side of the element the agent is working on and glides to the next one. While you drive, the edge is still and bright. A small bar on the page says who is driving, so you can tell at a glance which windows the agent is using. When a site wants a password or a one-time code, the agent hands the page to you and waits. You can take any space over, give it back or stop it from that bar, or with `baton space <id>`.
 
-Under the hood the agent runs one JavaScript script per call (`baton run`), and task spaces, page labels and snapshot refs persist across calls. It drives the Google Chrome already in your `/Applications` and runs on macOS on Apple Silicon.
+Under the hood the agent runs one JavaScript script per call (`baton run`), and task spaces, page labels and snapshot refs persist across calls. It drives the Google Chrome you already have and runs on macOS on Apple Silicon and on Windows 10 and 11 on x64.
 
 ## What you get
 
-- **Your Chrome, a separate profile.** Google's own Chrome, started on `~/Library/Application Support/Baton/user-data`. Your everyday profile stays untouched.
-- **Sign-ins you choose.** Import cookies, history, bookmarks and IndexedDB for an allowlist of sites. Passwords, autofill and payment cards are never copied.
+- **Your Chrome, a separate profile.** Google's own Chrome, started on `~/Library/Application Support/Baton/user-data` (`%LOCALAPPDATA%\Baton\user-data` on Windows). Your everyday profile stays untouched.
+- **Sign-ins you choose.** Import cookies, history, bookmarks and IndexedDB for an allowlist of sites. On Windows, sign in once in the agent's window instead ([why](#windows)). Passwords, autofill and payment cards are never copied.
 - **Never steals focus.** Agent pages open as background windows behind your apps. Only `baton space <id> show` brings them forward.
-- **Hand-offs.** The agent asks for help (`requestHelp()`) on a password, a code or a captcha, macOS notifies you with the site and what it waits for, you do the step in the agent Chrome window, the agent carries on.
+- **Hand-offs.** The agent asks for help (`requestHelp()`) on a password, a code or a captcha, macOS or Windows notifies you with the site and what it waits for, you do the step in the agent Chrome window, the agent carries on.
 - **You see who drives.** An amber edge light and an *Agent driving* bar on every page of a task space, on any site, strict CSP included. The light is dark amber on light pages and bright amber on dark ones. The agent's screenshots and snapshots leave them out.
 - **Take over, return, stop.** *Take over*, *Return to agent* and *Stop* on the bar, or `baton space <id> takeover`, `release` and `stop`.
 - **Every agent.** A skill for Claude Code, Codex and Grok Build (formerly Cursor), an MCP server for Claude Desktop, and a plugin you upload to Cowork.
 - **History search.** Agents can search the history and bookmarks you imported, such as "the board I had open yesterday".
 - **Self-contained.** The install brings its own Node.js, so there is nothing else to install.
-- **Signed installs and updates.** `install.sh` and `baton update` install a version only when its signature matches Baton's release key.
+- **Signed installs and updates.** `install.sh`, `install.ps1` and `baton update` install a version only when its signature matches Baton's release key.
 - **Self-check.** `baton doctor` checks Chrome, the command, PATH, each agent's link, the port and access to your Chrome profiles, and says how to fix each; `--fix` repairs what baton owns.
 
 ## Install
+
+### macOS
 
 Requirements: macOS on Apple Silicon and Google Chrome in `/Applications`. You do not need Node.js.
 
@@ -75,9 +77,31 @@ baton import --only github.com        # copy one site's sign-ins (you run this, 
 
 Now ask your agent to "use Baton to …".
 
+### Windows
+
+Requirements: Windows 10 (version 1803 or later) or Windows 11 on an x64 PC, and Google Chrome. You do not need Node.js.
+
+Run this in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/GA-MO/baton/main/install.ps1 | iex
+```
+
+Then open a new terminal, so it finds `baton` on your PATH, and run:
+
+```powershell
+baton doctor                          # what this PC has, and what is left for you to do
+```
+
+Now ask your agent to "use Baton to …".
+
+Sign-ins work differently on Windows. Chrome 127 and later locks the cookies in your own Chrome to that Chrome (App-Bound Encryption), so no other profile can read them. Measured in CI on Chrome 158: a cookie set in a normal Chrome and copied to another profile could not be read there, with or without Chrome's keys from `Local State` copied too, and Chrome deleted it when it started. So `baton import` there copies history, bookmarks, icons and IndexedDB but not sign-ins, and leaves the agent's own sign-ins as they are. Sign in once in the agent's Chrome window instead, when the agent asks you to (`requestHelp()`); the agent's Chrome keeps that sign-in. The Claude Desktop extension (`Baton.mcpb`) and the Cowork plugin (`Baton.plugin`) are for macOS only.
+
 ### What the install does
 
 [`install.sh`](install.sh) downloads `baton-cli.tar.gz` and its `.sig` from the latest release, then the official Node.js build that version pins (from nodejs.org), checked against both the SHA-256 baton pins and the one nodejs.org lists in `SHASUMS256.txt`. It installs baton only when the signature matches the release key written in `install.sh` itself (the same key as `updater.pub`) and names `baton-cli.tar.gz` at the version the archive holds; otherwise it says why and installs nothing. Everything goes into `~/.local/share/baton`: each version in `versions/<version>`, Node.js in `node/<version>`, and `current`, a link to the version in use. Then it ends with `baton doctor --fix`: each coding agent it finds (Claude Code, Codex, Grok Build (formerly Cursor)) gets `skills/baton` linked to `~/.local/share/baton/current/skill` in its folder: `~/.claude`, `~/.codex`, and for Grok Build `~/.cursor` and the CLI's `~/.grok` (or `$GROK_HOME` when you set it), `~/.local/bin/baton` runs `current/node` on `current/bin/baton.js`, `~/.local/bin` goes on your PATH in `~/.zprofile` if a new terminal would not find `baton`, and a Claude Desktop entry an older Baton wrote is pointed at this one. Its last lines are the checks, each with what to do when it fails. It never imports sign-ins; it only checks whether your Chrome profiles can be read. If a step fails, it stops, says which step and what to do next, and leaves nothing half installed. Run it again to update; once baton is current, it changes nothing.
+
+On Windows, [`install.ps1`](install.ps1) takes the same steps with the same `baton-cli.tar.gz`, signature check and key, and the `win-x64` Node.js zip that version pins (`nodeRuntime.windowsSha256` in `package.json`). It installs into `~\.local\share\baton`, with `current` and each version's `node` as junctions, writes `~\.local\bin\baton.cmd` for PowerShell and cmd and `~\.local\bin\baton` for Git Bash (the shell Claude Code uses on Windows), and `baton doctor --fix` adds `~\.local\bin` to your user PATH. baton keeps its data in `%LOCALAPPDATA%\Baton`.
 
 If you used the Baton app before, the install moves the agents' skill links, `~/.local/bin/baton` and Claude Desktop's `baton` entry from the app to this baton. It does not delete the app; quit it and move it to the Trash when you like.
 
@@ -85,7 +109,7 @@ If you used the Baton app before, the install moves the agents' skill links, `~/
 
 When you use `baton` and a day has passed since the last check, it checks GitHub in the background for a newer release (see [Privacy](#privacy)). When there is one, each `baton` command prints `baton: Baton <version> is available (this is <version>). Run baton update to install it.` on stderr, never on stdout, so the output agents read stays the same. `baton update` downloads the new `baton-cli.tar.gz`, installs it only if its signature matches the public key your copy shipped with, installs the Node.js it pins when that changed (checked the same way as at install), and switches `current` to it. A `baton` already running keeps the version it started with. If the download is not signed with Baton's key, is changed, or the check fails, it says why, installs nothing and leaves your version working. `baton update --auto-check off` turns the background check off; `baton update` still works. Running the install command again also updates.
 
-To remove baton, delete `~/.local/share/baton`, `~/.local/bin/baton`, the `skills/baton` links in `~/.claude`, `~/.codex`, `~/.cursor` and `~/.grok` (or `$GROK_HOME`), and the `baton` entry in Claude Desktop's config if you added it.
+To remove baton, delete `~/.local/share/baton`, `~/.local/bin/baton`, the `skills/baton` links in `~/.claude`, `~/.codex`, `~/.cursor` and `~/.grok` (or `$GROK_HOME`), and the `baton` entry in Claude Desktop's config if you added it. On Windows, also delete `~\.local\bin\baton.cmd` and `%LOCALAPPDATA%\Baton`, and take `~\.local\bin` out of your user PATH if nothing else is there.
 
 ### Install with your agent
 
@@ -101,6 +125,12 @@ sandbox. Do not run baton import and do not read my Chrome profile. When it
 finishes, show me the baton doctor checks it printed last, and tell me what
 they say is left for me. If it added ~/.local/bin to my PATH, tell me to
 open a new terminal and restart you.
+```
+
+On Windows, the same prompt with this PC and this command:
+
+```text
+powershell -NoProfile -Command "irm https://raw.githubusercontent.com/GA-MO/baton/main/install.ps1 | iex"
 ```
 
 ### Claude Desktop, chat
@@ -120,9 +150,9 @@ The Desktop app's Code tab is Claude Code and uses the skill above.
 
 ## Import your sign-ins (you run this, not the agent)
 
-The agent browser starts with none of your sign-ins. To let an agent use a site you are signed in to, run the import in your own Terminal. Your agent can walk you through it: it lists your profiles and most visited sites, you pick, and it gives you the one command to run. Agent sandboxes cannot read your Chrome profile, and the import must not run while the agent browser is open.
+On Windows, the import copies everything below but cookies; see [Windows](#windows). The agent browser starts with none of your sign-ins. To let an agent use a site you are signed in to, run the import in your own Terminal. Your agent can walk you through it: it lists your profiles and most visited sites, you pick, and it gives you the one command to run. Agent sandboxes cannot read your Chrome profile, and the import must not run while the agent browser is open.
 
-Before you import, give the terminal you run it in Full Disk Access: System Settings → Privacy & Security → Full Disk Access, turn it on, then quit and reopen it. Google Chrome's profile folder is protected so that only apps you allow can read it, and `baton import`, `baton profiles` and `baton sites` all read it. Measured on macOS 27.0.1: Terminal with Full Disk Access read every file `baton import` reads, while Ghostty without it and a shell that Claude Desktop started got "Operation not permitted" for each one. `baton doctor`, run in that terminal, tells you whether it can read them. If one of these commands says macOS does not let an app read Chrome's profiles, that app is the one to turn on.
+On macOS, before you import, give the terminal you run it in Full Disk Access: System Settings → Privacy & Security → Full Disk Access, turn it on, then quit and reopen it. Google Chrome's profile folder is protected so that only apps you allow can read it, and `baton import`, `baton profiles` and `baton sites` all read it. Measured on macOS 27.0.1: Terminal with Full Disk Access read every file `baton import` reads, while Ghostty without it and a shell that Claude Desktop started got "Operation not permitted" for each one. `baton doctor`, run in that terminal, tells you whether it can read them. If one of these commands says macOS does not let an app read Chrome's profiles, that app is the one to turn on.
 
 ```bash
 baton stop
@@ -195,7 +225,7 @@ Agent browsers that reuse your signed-in sessions usually ship their own browser
 - The browser is Google's Chrome from `/Applications`, started on a separate profile (`~/Library/Application Support/Baton/user-data`). Chrome's usage-statistics reporting is turned off in that profile before each launch.
 - Site data comes from your Chrome profile through an allowlist of domains you name. Data for every other domain is deleted before a file reaches the agent profile. Cookie values stay encrypted, and nothing reads the Keychain or saved passwords.
 - To drive Chrome, baton talks only to Chrome's debugging port on 127.0.0.1.
-- `install.sh` downloads `baton-cli.tar.gz` from GitHub's latest release, and the pinned Node.js build and its `SHASUMS256.txt` from `https://nodejs.org/dist/`.
+- `install.sh` and `install.ps1` download `baton-cli.tar.gz` from GitHub's latest release, and the pinned Node.js build and its `SHASUMS256.txt` from `https://nodejs.org/dist/`.
 - baton itself makes one kind of request, for updates. When you run a `baton` command and the last check is a day old, `baton` starts a background process that downloads `https://github.com/GA-MO/baton/releases/latest/download/latest.json`, a small file that names the newest version and where to download it, with the user agent `baton/<version>`, and keeps the result in `~/.local/share/baton/update-check.json`. `baton update` downloads the same `latest.json`, then `baton-cli.tar.gz` from the release it names, and, when that version pins another Node.js, that build and its `SHASUMS256.txt` from nodejs.org. None of these requests carries an account, ID, settings or task data; GitHub and nodejs.org see only what they see of any download, such as your IP address.
 - `baton update --auto-check off` stops the background check; the setting is kept in `~/.local/share/baton/updates.json`, and with it off `baton` contacts GitHub only when you run `baton update`.
 - baton sends no telemetry.
@@ -244,10 +274,10 @@ scripts/build-cli.sh   # → build/baton (the package baton-cli.tar.gz holds), b
 npm test               # every test
 ```
 
-To release, set the version in `package.json` with `npm version <x> --no-git-tag-version` (it updates `package-lock.json` too). To move to another Node.js, set `nodeRuntime.version` in `package.json` and `nodeRuntime.sha256` to the SHA-256 that `https://nodejs.org/dist/v<version>/SHASUMS256.txt` lists for `node-v<version>-darwin-arm64.tar.gz`. Build with `scripts/build-cli.sh` on the commit you tag, pack `build/baton` as `baton-cli.tar.gz` with `baton/` at the top of the archive, and sign it with the updater key whose public half is `updater.pub` (and `UPDATER_PUB` in `install.sh`, which the tests keep equal): a minisign signature over the archive with `file:baton-cli.tar.gz` and `version:<version>` in its trusted comment, saved base64-encoded as `baton-cli.tar.gz.sig`. Write `latest.json` with the version and a `cli` object holding the signature and the archive's URL under `releases/download/v<version>/`. Then attach the five files:
+To release, set the version in `package.json` with `npm version <x> --no-git-tag-version` (it updates `package-lock.json` too). To move to another Node.js, set `nodeRuntime.version` in `package.json`, `nodeRuntime.sha256` to the SHA-256 that `https://nodejs.org/dist/v<version>/SHASUMS256.txt` lists for `node-v<version>-darwin-arm64.tar.gz`, and `nodeRuntime.windowsSha256` to the one it lists for `node-v<version>-win-x64.zip`. Build with `scripts/build-cli.sh` on the commit you tag, pack `build/baton` as `baton-cli.tar.gz` with `baton/` at the top of the archive, and sign it with the updater key whose public half is `updater.pub` (and `UPDATER_PUB` in `install.sh` and `$UpdaterPub` in `install.ps1`, which the tests keep equal): a minisign signature over the archive with `file:baton-cli.tar.gz` and `version:<version>` in its trusted comment, saved base64-encoded as `baton-cli.tar.gz.sig`. Write `latest.json` with the version and a `cli` object holding the signature and the archive's URL under `releases/download/v<version>/`. Then attach the five files. The same `baton-cli.tar.gz` and `latest.json` serve macOS and Windows, because the archive holds no Node.js: each system's installer and `baton update` fetch the Node.js build for that system.
 
 ```bash
-gh release create v0.3.2 baton-cli.tar.gz baton-cli.tar.gz.sig latest.json build/Baton.mcpb build/Baton.plugin --title "Baton 0.3.2"
+gh release create v0.4.0 baton-cli.tar.gz baton-cli.tar.gz.sig latest.json build/Baton.mcpb build/Baton.plugin --title "Baton 0.4.0"
 ```
 
 A release without `latest.json` leaves every installed baton on the version it has, and an archive signed with another key is refused by every installed baton.

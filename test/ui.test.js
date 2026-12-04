@@ -119,7 +119,7 @@ test("doctor's rows fit 40, 80 and 120 columns with long details and commands", 
   }
 });
 
-test("a wrapped command pastes back as the same words in zsh", () => {
+test("a wrapped command pastes back as the same words in zsh", { skip: process.platform === "win32" && "zsh is the shell of macOS, not of Windows" }, () => {
   const commands = [
     "baton stop && baton import --only example-dev.test,example.co.th,line.me,linkedin.com,trello.com,twitter.com",
     'open "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"',
@@ -152,7 +152,7 @@ test("wrap, fit and cells hold up on empty, huge, wide and hostile text", () => 
   for (const line of t.heading("space takeover", "0.3.1")) assert.ok(cells(line) < 10, JSON.stringify(line));
 });
 
-test("a doctor fix command on the board pastes as the same words at 40, 80 and 120 columns, indent and all", () => {
+test("a doctor fix command on the board pastes as the same words at 40, 80 and 120 columns, indent and all", { skip: process.platform === "win32" && "zsh is the shell of macOS, not of Windows" }, () => {
   const commands = [
     'open "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"',
     "baton stop && baton import --only example-dev.test,example.co.th,line.me,linkedin.com,trello.com,twitter.com",

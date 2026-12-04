@@ -1,4 +1,5 @@
 // @ts-check
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -9,16 +10,21 @@ import { promisify } from "node:util";
 import { scratch, writeHistory } from "./chrome-fixtures.js";
 import { tempDir } from "./tmp.js";
 
-const BIN = new URL("../bin/baton.js", import.meta.url).pathname;
+const BIN = fileURLToPath(new URL("../bin/baton.js", import.meta.url));
 
-test("without BATON_HOME, the home is ~/Library/Application Support/Baton", () => {
+const APP_DATA = /** @type {Record<string, { variable: string, below: string[] }>} */ ({
+  darwin: { variable: "HOME", below: ["Library", "Application Support", "Baton"] },
+  win32: { variable: "LOCALAPPDATA", below: ["Baton"] },
+})[process.platform];
+
+test("without BATON_HOME, the home is ~/Library/Application Support/Baton on macOS and %LOCALAPPDATA%\\Baton on Windows", () => {
   const user = fs.realpathSync(tempDir("baton-user-"));
   try {
-    const env = { ...process.env, HOME: user, BATON_PORT: "9399" };
+    const env = { ...process.env, [APP_DATA.variable]: user, BATON_PORT: "9399" };
     delete env.BATON_HOME;
     const r = spawnSync(process.execPath, [BIN, "status", "--json"], { encoding: "utf8", env });
     assert.equal(r.status, 0, r.stderr);
-    const home = path.join(user, "Library", "Application Support", "Baton");
+    const home = path.join(user, ...APP_DATA.below);
     assert.equal(JSON.parse(r.stdout).home, home);
     assert.ok(fs.statSync(path.join(home, "user-data")).isDirectory());
   } finally {

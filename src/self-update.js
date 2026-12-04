@@ -1,10 +1,10 @@
 // @ts-check
-import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BatonError } from "./errors.js";
 import { NODE_DIST, ROOT, VERSION, installArchive, locate } from "./install.js";
+import { platform } from "./platform/index.js";
 import { KeyError, parsePublicKey, signedFor, verifyUpdate } from "./signature.js";
 
 const LATEST_URL = "https://github.com/GA-MO/baton/releases/latest/download/latest.json";
@@ -15,7 +15,7 @@ const CHECKED = "update-check.json";
 const EVERY_MS = 24 * 60 * 60 * 1000;
 const CHECK_TIMEOUT_MS = 30_000;
 const DOWNLOAD_TIMEOUT_MS = 5 * 60_000;
-export const INSTALL_COMMAND = "curl -fsSL https://raw.githubusercontent.com/GA-MO/baton/main/install.sh | bash";
+export const INSTALL_COMMAND = platform.installCommand;
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/;
 
 /** @param {string} message */
@@ -161,7 +161,7 @@ function assertSignedCliRelease(bytes, signature, version, pubkey) {
  * @returns {Promise<UpdateResult>}
  */
 export async function update({ install = locate(), url = latestUrl(), nodeDist = process.env.BATON_NODE_DIST || NODE_DIST } = {}) {
-  if (install.kind !== "cli") throw fail(`This baton runs from a source checkout (${install.root}); update it with git pull. baton update updates the baton that install.sh installed.`);
+  if (install.kind !== "cli") throw fail(`This baton runs from a source checkout (${install.root}); update it with git pull. baton update updates the baton the install command installed.`);
   let pubkey;
   try {
     pubkey = fs.readFileSync(path.join(ROOT, PUBKEY_FILE), "utf8");
@@ -199,7 +199,7 @@ export function checkInBackgroundWhenDue(dir) {
   } catch {
     return;
   }
-  spawn(process.execPath, [fileURLToPath(new URL("./update-check.js", import.meta.url)), dir], { detached: true, stdio: "ignore" })
-    .on("error", () => {})
-    .unref();
+  try {
+    platform.startDetached(process.execPath, [fileURLToPath(new URL("./update-check.js", import.meta.url)), dir], { hidden: true });
+  } catch {}
 }

@@ -1,12 +1,13 @@
 // @ts-check
 
+import { fileURLToPath } from "node:url";
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import WebSocket from "ws";
 
-const HERE = path.dirname(new URL(import.meta.url).pathname);
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const BATON = path.join(HERE, "../../bin/baton.js");
 export const FIXTURES = `http://127.0.0.1:${process.env.FIXTURE_PORT ?? 9535}`;
 export const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
@@ -36,7 +37,7 @@ export const stopBrowser = (env) => execFileSync(process.execPath, [BATON, "stop
 
 /** Serves fixtures/ in its own process: `baton run` blocks this one while it runs. */
 export async function fixtureServer() {
-  const child = spawn(process.execPath, [new URL(import.meta.url).pathname, "--serve"], { stdio: "inherit" });
+  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "--serve"], { stdio: "inherit" });
   await sleep(300);
   return child;
 }
@@ -46,7 +47,7 @@ export async function fixtureServer() {
  * A signalled Chrome leaves its code sign clone, a 1.5 GB copy of Chrome.app, in $TMPDIR/../X; one that
  * quits removes it. Synchronous, so an exit handler can call it. @param {number} port @param {number} pid
  */
-export const quitChrome = (port, pid) => execFileSync(process.execPath, [new URL(import.meta.url).pathname, "--quit", String(port), String(pid)], { stdio: "inherit" });
+export const quitChrome = (port, pid) => execFileSync(process.execPath, [fileURLToPath(import.meta.url), "--quit", String(port), String(pid)], { stdio: "inherit" });
 
 /** Every code sign clone that any app has left in $TMPDIR/../X. */
 export function codeSignClones() {

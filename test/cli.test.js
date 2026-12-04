@@ -5,6 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { BOOKMARKS, scratch, writeHistory } from "./chrome-fixtures.js";
 import { baton } from "./cli-helper.js";
+import { platform } from "../src/platform/index.js";
 import { acquireLease, createSpace, ensureDirs, loadSpace, paths, readControl } from "../src/store.js";
 import { tempDir } from "./tmp.js";
 
@@ -72,7 +73,9 @@ test("import --json reports a count per item, null for items the profile lacks, 
     fs.writeFileSync(path.join(s.profile, "Bookmarks"), JSON.stringify(BOOKMARKS));
     const r = baton(["import", "--only", "trello.com", "--chrome-dir", s.chromeDir, "--stop-browser", "--json"], { BATON_HOME: s.p.home });
     assert.equal(r.status, 0, r.stderr);
-    assert.deepEqual(r.json(), { items: { cookies: null, history: 2, favicons: null, topSites: null, bookmarks: 2, indexedDB: null } });
+    const { signIns } = platform;
+    const unavailable = signIns.copied ? {} : { unavailable: { cookies: `${signIns.why}. ${signIns.instead}` } };
+    assert.deepEqual(r.json(), { items: { cookies: null, history: 2, favicons: null, topSites: null, bookmarks: 2, indexedDB: null }, ...unavailable });
     const st = baton(["status", "--json"], { BATON_HOME: s.p.home }).json();
     assert.equal(st.imported.from, "Default");
     assert.deepEqual(st.imported.filter, { kind: "only", domains: ["trello.com"] });

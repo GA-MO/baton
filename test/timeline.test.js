@@ -10,7 +10,7 @@ import { controlSpace, jpegSize } from "../src/space.js";
 import { status } from "../src/status.js";
 import { acquireLease, createSpace, ensureDirs, loadSpace, paths, saveSpace, writeControl } from "../src/store.js";
 import { baton } from "./cli-helper.js";
-import { tempDir } from "./tmp.js";
+import { POSIX_MODES, tempDir } from "./tmp.js";
 
 const SECRET = "hunter2-TOPSECRET";
 const PAGE_TEXT = "Welcome back, Jane Doe";
@@ -127,7 +127,7 @@ test("the timeline records each action's kind and target, and never typed text, 
     assert.equal(l.outcome, "ok");
     assert.ok(Math.abs(Date.parse(l.t) - Date.now()) < 60_000, l.t);
   }
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  if (POSIX_MODES) assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   await run.dispose();
 });
 

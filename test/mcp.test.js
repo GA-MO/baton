@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { mcpGuide } from "../src/guide.js";
 import { tempDir } from "./tmp.js";
 
-const BIN = new URL("../bin/baton.js", import.meta.url).pathname;
+const BIN = fileURLToPath(new URL("../bin/baton.js", import.meta.url));
 const SKILL = fs.readFileSync(new URL("../skill/SKILL.md", import.meta.url), "utf8");
 
 /** A `baton mcp` on a scratch home, and a function that sends one message and resolves with its answer. */
@@ -96,7 +96,7 @@ test("the Desktop extension and the Cowork plugin start the same server, named a
   assert.deepEqual(manifest.tools.map((/** @type {any} */ t) => t.name), TOOLS.map((t) => t.name));
 });
 
-test("baton-mcp.sh starts baton mcp with the installed baton's own Node.js, and says how to install it when there is none", () => {
+test("baton-mcp.sh starts baton mcp with the installed baton's own Node.js, and says how to install it when there is none", { skip: process.platform === "win32" && "the Claude Desktop extension is built for macOS" }, () => {
   const script = fileURLToPath(new URL("../claude/baton-mcp.sh", import.meta.url));
   const home = fs.realpathSync(tempDir("baton-mcp-home-"));
   const missing = spawnSync("/bin/sh", [script], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: home } });

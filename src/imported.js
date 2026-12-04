@@ -6,6 +6,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { platform } from "./platform/index.js";
 
 export const HISTORY_SNAPSHOT = "history.sqlite";
 export const BOOKMARKS_SNAPSHOT = "bookmarks.json";
@@ -170,4 +171,4 @@ function parseLimit(limit = 20, fn) {
 
 /** @param {string} what */
 const notImported = (what) =>
-  `no imported ${what}. Ask the user to run, in their own Terminal: baton stop && baton import --only <site,...> (or baton import --all)`;
+  `no imported ${what}. Ask the user to run, in their own ${platform.terminal}: baton stop${platform.then}baton import --only <site,...> (or baton import --all)`;

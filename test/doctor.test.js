@@ -5,6 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { doctor } from "../src/doctor.js";
+import { platform } from "../src/platform/index.js";
 import { paths } from "../src/store.js";
 import { tempDir } from "./tmp.js";
 import { Term } from "../src/ui.js";
@@ -17,7 +18,7 @@ const V11 = Buffer.from("v11cipher");
 async function signIns(cookiesFile) {
   const dir = tempDir("baton-doctor-");
   const p = paths(path.join(dir, "baton"));
-  const cookies = path.join(p.userData, "Default", "Cookies");
+  const cookies = path.join(p.userData, "Default", ...platform.cookiesFile);
   fs.mkdirSync(path.dirname(cookies), { recursive: true });
   if (typeof cookiesFile === "string") fs.writeFileSync(cookies, cookiesFile);
   else {
@@ -36,7 +37,7 @@ async function signIns(cookiesFile) {
   return { check, text };
 }
 
-test("doctor names the sites whose cookies the agent Chrome deletes, and the import that brings each back", async () => {
+test("doctor names the sites whose cookies the agent Chrome deletes, and the import that brings each back", { skip: !platform.signIns.copied && "only macOS's Chrome leaves cookies under a second key; Windows import never copies cookies" }, async () => {
   /** @type {[string, Buffer][]} */
   const rows = [
     [".trello.com", V11], ["trello.com", V11], ["www.linkedin.com", V11], [".linkedin.com", V11], ["access.line.me", V11],
@@ -57,14 +58,14 @@ test("doctor names the sites whose cookies the agent Chrome deletes, and the imp
   assert.ok(text.includes(`↳ Quit the agent Chrome and import those sites again\n  baton stop && baton import --only ${sites}\n`), "too long under the arrow, the command moves left to stay on one line");
 });
 
-test("doctor counts one cookie in the singular and imports its one site", async () => {
+test("doctor counts one cookie in the singular and imports its one site", { skip: !platform.signIns.copied && "only macOS's Chrome leaves cookies under a second key; Windows import never copies cookies" }, async () => {
   const { check } = await signIns([["mail.google.com", V11], ["accounts.google.com", V10]]);
   assert.ok(check.status === "fail");
   assert.match(check.detail, /^1 cookie in the agent browser uses a key /);
   assert.equal(check.command, "baton stop && baton import --only google.com");
 });
 
-test("doctor says to sign in again in the agent browser when only local addresses lost cookies, since import cannot name them", async () => {
+test("doctor says to sign in again in the agent browser when only local addresses lost cookies, since import cannot name them", { skip: !platform.signIns.copied && "only macOS's Chrome leaves cookies under a second key; Windows import never copies cookies" }, async () => {
   const { check, text } = await signIns([["localhost", V11], ["127.0.0.1", V11]]);
   assert.ok(check.status === "fail");
   assert.match(check.detail, /^2 cookies in the agent browser use a key /);
@@ -78,10 +79,16 @@ test("doctor keeps its message for a Cookies file that is not a database", async
   assert.ok(check.status === "fail");
   assert.match(check.detail, /^The agent browser's cookies cannot be read \(file is not a database in .*Cookies\), so the agent Chrome starts with none$/);
   assert.equal(check.fix, "Run baton stop, then baton import again for the sites you need");
-  assert.equal(check.command, "baton stop && baton import --only github.com");
+  assert.equal(check.command, `baton stop${platform.then}baton import --only github.com`);
 });
 
-test("doctor leaves sign-ins off when every cookie is readable", async () => {
+test("doctor leaves sign-ins off when every cookie is readable, and on Windows passes them as made in the agent's window", async () => {
   const { check } = await signIns([[".github.com", V10], [".example.com", Buffer.alloc(0)]]);
-  assert.deepEqual(check, { id: "sign-ins", status: "off", detail: "The agent browser has none of your sign-ins; copy a site's sign-in yourself in Terminal, not through an agent", command: "baton import --only github.com" });
+  const { signIns: can } = platform;
+  assert.deepEqual(
+    check,
+    can.copied
+      ? { id: "sign-ins", status: "off", detail: `The agent browser has none of your sign-ins; copy a site's sign-in yourself in ${platform.terminal}, not through an agent`, command: "baton import --only github.com" }
+      : { id: "sign-ins", status: "pass", detail: `${can.why}. ${can.instead}` },
+  );
 });

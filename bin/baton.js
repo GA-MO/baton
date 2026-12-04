@@ -189,9 +189,15 @@ async function main(argv) {
       })();
       const r = await (board ? failRowOnError(board, work) : work);
       const undecryptable = r.items.flatMap((i) => (i.status === "imported" && i.undecryptable ? [[i.name, i.undecryptable]] : []));
+      const unavailable = r.items.flatMap((i) => (i.status === "unavailable" ? [[i.name, i.why]] : []));
       if (values.json) {
-        // An item the source profile lacks is null: nothing was imported and the agent's copy is unchanged.
-        console.log(JSON.stringify({ items: Object.fromEntries(r.items.map((i) => [i.name, i.status === "imported" ? i.count : null])), ...(undecryptable.length ? { undecryptable: Object.fromEntries(undecryptable) } : {}) }));
+        console.log(
+          JSON.stringify({
+            items: Object.fromEntries(r.items.map((i) => [i.name, i.status === "imported" ? i.count : null])),
+            ...(undecryptable.length ? { undecryptable: Object.fromEntries(undecryptable) } : {}),
+            ...(unavailable.length ? { unavailable: Object.fromEntries(unavailable) } : {}),
+          }),
+        );
         return 0;
       }
       if (ui && board) ui.v.importDone(ui.out, board, r, filter);
@@ -293,7 +299,7 @@ async function main(argv) {
       if (auto !== undefined && auto !== "on" && auto !== "off") return usage("--auto-check must be on or off");
       const { setAutomaticChecks, update } = await import("../src/self-update.js");
       if (auto !== undefined) {
-        if (install.kind !== "cli") return usage("--auto-check is for the baton that install.sh installed, not a source checkout");
+        if (install.kind !== "cli") return usage("--auto-check is for the baton the install command installed, not a source checkout");
         setAutomaticChecks(install.dir, auto === "on");
         const { out, v } = await loadViews();
         const said = auto === "on" ? "Automatic update checks are on: baton checks GitHub for a newer version at most once a day when you use it." : "Automatic update checks are off: baton contacts GitHub only when you run baton update.";

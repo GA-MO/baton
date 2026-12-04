@@ -1,10 +1,10 @@
 // @ts-check
 
-import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { readActions, MAX_ACTIONS } from "./actions.js";
 import { VERSION } from "./install.js";
+import { platform } from "./platform/index.js";
 import { controlWrittenAt, isAlive, leaseHolder, listSpaces, readControl } from "./store.js";
 
 /** @typedef {import("./store.js").Paths} Paths */
@@ -89,16 +89,18 @@ export function startOverlayListener(p, chromePid, port) {
     // now it may be another program's.
     if (known.version !== VERSION && Number.isInteger(known.pid) && typeof known.entry === "string" && isListener(known.pid, known.entry, p.home)) process.kill(known.pid, "SIGTERM");
   } catch {}
-  const child = spawn(process.execPath, [LISTENER_ENTRY, p.home, String(port), String(chromePid)], { detached: true, stdio: "ignore" });
-  child.on("error", () => {});
-  child.unref();
+  try {
+    platform.startDetached(process.execPath, [LISTENER_ENTRY, p.home, String(port), String(chromePid)], { hidden: true });
+  } catch {
+    // Pages then run without the overlay; the next run starts the listener again.
+  }
 }
 
 /** @param {number} pid @param {string} entry @param {string} home */
 function isListener(pid, entry, home) {
   try {
-    const command = execFileSync("/bin/ps", ["-p", String(pid), "-o", "command="], { encoding: "utf8" });
-    return command.includes(entry) && command.includes(home);
+    const command = platform.commandOf(pid);
+    return command !== null && command.includes(entry) && command.includes(home);
   } catch {
     return false;
   }

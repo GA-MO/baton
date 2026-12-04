@@ -1,4 +1,5 @@
 // @ts-check
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -8,11 +9,16 @@ import { execFile, spawn } from "node:child_process";
 import http from "node:http";
 import { withCdp } from "../src/browser.js";
 import { ImportError, filterDatabase, importProfile, parseDomains, urlAllowed } from "../src/import.js";
+import { platform } from "../src/platform/index.js";
 import { BOOKMARKS, chromeDb, insert, lockLikeChrome, rows, scratch, writeHistory } from "./chrome-fixtures.js";
 import { baton } from "./cli-helper.js";
 import { tempDir } from "./tmp.js";
 
 /** @typedef {import("../src/import.js").SiteFilter} SiteFilter */
+const COPIES_COOKIES = platform.signIns.copied;
+const NO_COOKIES = !COPIES_COOKIES && "Chrome on Windows locks sign-ins to the user's own Chrome, so import copies no cookies there";
+const HELD = process.platform === "win32" && "the test holds the file with the sqlite3 command, which Windows lacks";
+const MAC_ONLY = process.platform !== "darwin" && "Full Disk Access and Chrome's second cookie key are macOS's";
 const only = (/** @type {string} */ csv) => /** @type {SiteFilter} */ ({ kind: "only", domains: parseDomains(csv) });
 const except = (/** @type {string} */ csv) => /** @type {SiteFilter} */ ({ kind: "all", except: csv ? parseDomains(csv) : [] });
 
@@ -63,7 +69,7 @@ test("a table without a rule is emptied, a keep-all table is kept", () => {
   assert.deepEqual(db.prepare("SELECT host_key FROM cookies").all().map((r) => r.host_key), ["trello.com"]);
 });
 
-test("import replaces the agent's Cookies with the filtered copy, and is idempotent", async () => {
+test("import replaces the agent's Cookies with the filtered copy, and is idempotent", { skip: NO_COOKIES }, async () => {
   const s = scratch();
   try {
     const db = new DatabaseSync(path.join(s.profile, "Cookies"));
@@ -79,6 +85,36 @@ test("import replaces the agent's Cookies with the filtered copy, and is idempot
     assert.deepEqual(out.prepare("SELECT host_key FROM cookies ORDER BY host_key").all().map((r) => r.host_key), [".trello.com", "api.trello.com", "trello.com", "trello.com."]);
     out.close();
     assert.deepEqual(fs.readdirSync(s.agent).filter((f) => f.endsWith(".importing")), []);
+  } finally {
+    s.cleanup();
+  }
+});
+
+test("where no other Chrome can read the user's cookies, import keeps the agent's own sign-ins and says why and what to do instead", { skip: COPIES_COOKIES && "macOS's Chrome reads the user's cookies, so import copies them" }, () => {
+  const s = scratch();
+  try {
+    const source = path.join(s.profile, ...platform.cookiesFile);
+    const own = path.join(s.agent, ...platform.cookiesFile);
+    for (const [file, name] of [[source, "users-own"], [own, "signed-in-in-the-agent"]]) {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const db = new DatabaseSync(file);
+      db.exec("CREATE TABLE meta (key TEXT, value TEXT); CREATE TABLE cookies (host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB)");
+      db.prepare("INSERT INTO cookies VALUES ('trello.com', ?, '', ?)").run(name, Buffer.concat([Buffer.from(name === "users-own" ? "v20" : "v10"), Buffer.alloc(48, 7)]));
+      db.close();
+    }
+    writeHistory(path.join(s.profile, "History"));
+    const { why, instead } = /** @type {{ why: string, instead: string }} */ (platform.signIns);
+    const said = `${why}. ${instead}`;
+
+    const json = baton(["import", "--only", "trello.com", "--chrome-dir", s.chromeDir, "--json"], { BATON_HOME: s.p.home });
+    assert.equal(json.status, 0, json.stderr);
+    assert.deepEqual(json.json(), { items: { cookies: null, history: 2, favicons: null, topSites: null, bookmarks: null, indexedDB: null }, unavailable: { cookies: said } });
+    assert.deepEqual(rows(own, "SELECT name FROM cookies"), ["signed-in-in-the-agent"]);
+
+    const text = baton(["import", "--only", "trello.com", "--chrome-dir", s.chromeDir], { BATON_HOME: s.p.home });
+    assert.equal(text.status, 0, text.stderr);
+    assert.match(text.stdout.replace(/\s+/g, " "), /– cookies not copied, left unchanged ↳ Chrome on Windows locks your sign-ins to your own Chrome \(App-Bound Encryption, Chrome 127 and later\)/);
+    assert.deepEqual(rows(own, "SELECT name FROM cookies"), ["signed-in-in-the-agent"]);
   } finally {
     s.cleanup();
   }
@@ -111,7 +147,7 @@ test("history keeps allowed URLs, their child rows, and nothing else", async () 
   }
 });
 
-test("import copies Cookies and History that the user's Chrome holds locked mid-write, without the uncommitted rows", async () => {
+test("import copies Cookies and History that the user's Chrome holds locked mid-write, without the uncommitted rows", { skip: HELD || NO_COOKIES }, async () => {
   const s = scratch();
   try {
     const cookies = path.join(s.profile, "Cookies");
@@ -159,7 +195,7 @@ test("favicons and top sites keep only allowed pages", async () => {
 
     const r = await importProfile(s.p, { chromeDir: s.chromeDir, fromProfile: "Default", filter: only("trello.com") });
     const counts = Object.fromEntries(r.items.map((it) => [it.name, it.status === "imported" ? it.count : it.status]));
-    assert.deepEqual([counts.cookies, counts.favicons, counts.topSites], ["absent", 2, 1]);
+    assert.deepEqual([counts.cookies, counts.favicons, counts.topSites], [COPIES_COOKIES ? "absent" : "unavailable", 2, 1]);
     const f = path.join(s.agent, "Favicons");
     assert.deepEqual(rows(f, "SELECT id FROM icon_mapping ORDER BY 1"), [1, 2]);
     assert.deepEqual(rows(f, "SELECT id FROM favicons"), [1]);
@@ -237,7 +273,7 @@ test("IndexedDB copies exactly the allowed origins' directories and replaces the
   }
 });
 
-test("profiles, sites and import name the app to give Full Disk Access when macOS will not let them read Chrome's folder", () => {
+test("profiles, sites and import name the app to give Full Disk Access when macOS will not let them read Chrome's folder", { skip: MAC_ONLY }, () => {
   const chromeDir = tempDir("baton-locked-chrome-");
   fs.mkdirSync(path.join(chromeDir, "Default"));
   fs.chmodSync(chromeDir, 0o000);
@@ -258,7 +294,7 @@ test("profiles, sites and import name the app to give Full Disk Access when macO
   assert.match(missing.stderr, /no Chrome profiles in .*nope; open Google Chrome once, then try again/);
 });
 
-test("import leaves out the cookies the agent Chrome cannot decrypt and says how many, instead of a count Chrome later drops to 0", () => {
+test("import leaves out the cookies the agent Chrome cannot decrypt and says how many, instead of a count Chrome later drops to 0", { skip: NO_COOKIES }, () => {
   const s = scratch();
   try {
     const db = new DatabaseSync(path.join(s.profile, "Cookies"));
@@ -294,7 +330,7 @@ const CHROME_PORT = process.env.BATON_E2E_PORT && Number(process.env.BATON_E2E_P
 
 test(
   "a site signed in to in the user's Chrome is still signed in after the agent Chrome opens and quits",
-  { skip: CHROME_PORT ? false : "set BATON_E2E_PORT to a free port, and the next three free, to launch a real Chrome" },
+  { skip: NO_COOKIES || (CHROME_PORT ? false : "set BATON_E2E_PORT to a free port, and the next three free, to launch a real Chrome") },
   async () => {
     const root = tempDir("baton-signed-in-");
     const server = http.createServer((req, res) => {
@@ -304,7 +340,7 @@ test(
     await new Promise((r) => server.listen(0, "127.0.0.1", () => r(undefined)));
     const site = `http://127.0.0.1:${/** @type {import("node:net").AddressInfo} */ (server.address()).port}`;
     const env = { ...process.env, BATON_HOME: path.join(root, "home"), BATON_PORT: String(CHROME_PORT), BATON_NOTIFY: "off" };
-    const bin = new URL("../bin/baton.js", import.meta.url).pathname;
+    const bin = fileURLToPath(new URL("../bin/baton.js", import.meta.url));
     /** @param {string[]} args @returns {Promise<{ status: number, stdout: string, stderr: string }>} */
     const cli = (...args) =>
       new Promise((resolve) =>
@@ -364,7 +400,7 @@ test(
   },
 );
 
-test("doctor fails sign-ins while the agent profile holds cookies the agent Chrome would delete, and passes once they are gone", async () => {
+test("doctor fails sign-ins while the agent profile holds cookies the agent Chrome would delete, and passes once they are gone", { skip: MAC_ONLY }, async () => {
   const s = scratch();
   try {
     fs.mkdirSync(s.agent, { recursive: true });

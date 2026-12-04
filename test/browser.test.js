@@ -1,4 +1,5 @@
 // @ts-check
+import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -97,12 +98,12 @@ test("the pid Baton raises comes only from a main Chrome process on its exact pr
     { pid: 105, command: `${bin} Helper --type=renderer --user-data-dir=${ours}` },
     { pid: 106, command: `${bin} --user-data-dir=${ours} --remote-debugging-port=9333 --no-startup-window` },
   ];
-  assert.deepEqual(chromeProcesses(lines, ours), [{ pid: 106, port: 9333 }]);
+  assert.deepEqual(chromeProcesses(lines, ours, bin), [{ pid: 106, port: 9333 }]);
 });
 
 // The next port up from home.test.js's, because test files run at the same time.
 const E2E_PORT = process.env.BATON_E2E_PORT && Number(process.env.BATON_E2E_PORT) + 1;
-const BIN = new URL("../bin/baton.js", import.meta.url).pathname;
+const BIN = fileURLToPath(new URL("../bin/baton.js", import.meta.url));
 
 /**
  * A scratch agent Chrome on BATON_E2E_PORT, a page that shows its cookie in its title, and the CLI.

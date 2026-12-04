@@ -100,7 +100,7 @@ test("sites counts visits per domain in the window, newest visit first among tie
   }
 });
 
-test("sites reads a History that the user's Chrome holds locked mid-write, and sees only committed visits", async () => {
+test("sites reads a History that the user's Chrome holds locked mid-write, and sees only committed visits", { skip: process.platform === "win32" && "the test holds History with the sqlite3 command, which Windows lacks" }, async () => {
   const s = scratch();
   try {
     const history = path.join(s.profile, "History");

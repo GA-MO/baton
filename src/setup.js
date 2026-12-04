@@ -8,7 +8,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { BatonError } from "./errors.js";
-import { linkRoot, nodeFor } from "./install.js";
+import { linkRoot, nodeFor, replaceLink } from "./install.js";
+import { platform } from "./platform/index.js";
 
 /**
  * `env` names variables each coding agent sets in the shell commands it runs (read from each one's
@@ -23,7 +24,7 @@ export const AGENTS = /** @type {const} */ ([
   { id: "codex", name: "Codex", label: "Codex", env: ["CODEX_THREAD_ID", "CODEX_SANDBOX"], install: { kind: "skill", root: ".codex" } },
   { id: "cursor", name: "Grok Build", label: "Grok Build", env: ["CURSOR_AGENT"], install: { kind: "skill", root: ".cursor" } },
   { id: "grok", name: "Grok Build CLI", label: "Grok Build", env: [], install: { kind: "skill", root: ".grok", homeEnv: "GROK_HOME" } },
-  { id: "claude-desktop", name: "Claude Desktop", label: "Claude", env: [], install: { kind: "mcp", app: "Claude.app", support: "Library/Application Support/Claude" } },
+  { id: "claude-desktop", name: "Claude Desktop", label: "Claude", env: [], install: { kind: "mcp", app: platform.claudeDesktop.app, support: platform.claudeDesktop.support } },
 ]);
 /** @typedef {(typeof AGENTS)[number]} Agent */
 
@@ -58,8 +59,7 @@ const tilde = (home, file) => (file.startsWith(`${home}${path.sep}`) ? `~${file.
 function detected(home, agent, where) {
   if (agent.install.kind === "skill") return fs.statSync(skillRoot(home, agent), { throwIfNoEntry: false })?.isDirectory() ?? false;
   const { app, support } = agent.install;
-  // Claude Desktop counts as found when its app is in /Applications or ~/Applications, or it has run once.
-  const applications = where.applications ?? ["/Applications", path.join(home, "Applications")];
+  const applications = where.applications ?? platform.claudeDesktop.applications(home);
   return applications.some((dir) => fs.existsSync(path.join(dir, app))) || fs.existsSync(path.join(home, support));
 }
 
@@ -118,13 +118,16 @@ function linkTarget(file) {
   }
 }
 
-/** Replaces `file` with a symlink in one rename(2), so the skill is never missing. @param {string} file */
+/**
+ * On Windows the link is a junction, which needs no Developer Mode.
+ * @param {string} file
+ */
 function linkSkill(file) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.baton-${process.pid}.tmp`;
   fs.rmSync(tmp, { force: true });
-  fs.symlinkSync(SKILL_DIR, tmp);
-  fs.renameSync(tmp, file);
+  fs.symlinkSync(SKILL_DIR, tmp, "junction");
+  replaceLink(tmp, file);
 }
 
 /** Writes `text` to `file` through a rename, keeping the file's mode. @param {string} file @param {string} text @param {number} mode */
@@ -135,18 +138,32 @@ function writeAtomic(file, text, mode) {
   fs.renameSync(tmp, file);
 }
 
-/** @param {string} node @param {string} bin */
-function wrapperText(node, bin) {
-  const q = (/** @type {string} */ s) => `'${s.replace(/'/g, `'\\''`)}'`;
-  return `#!/bin/sh\n${WRAPPER_MARK}\nexec ${q(node)} ${q(bin)} "$@"\n`;
+/**
+ * The `baton` command files in ~/.local/bin (one on macOS; on Windows one for PowerShell and one for
+ * Git Bash) with the text each should hold, and what is there now.
+ * @param {string} home @param {string} node
+ */
+function wrappers(home, node) {
+  const dir = path.join(home, ".local", "bin");
+  return platform.commandFiles.map((c) => {
+    const file = path.join(dir, c.name);
+    const text = c.text(node, BIN, WRAPPER_MARK, dir);
+    return { file, text, state: wrapperState(file, text) };
+  });
 }
 
-/** @param {string} file @param {string} text @returns {SetupResult} */
-function writeWrapper(file, text) {
-  const state = wrapperState(file, text);
+/** The state of the command as a whole: someone else's if any file is, baton's only if every file is. @param {ReturnType<typeof wrappers>} files */
+const commandState = (files) => (files.some((w) => w.state === "foreign") ? "foreign" : (files.find((w) => w.state !== "ours")?.state ?? "ours"));
+
+/** The file the command's state comes from, to name to the user: someone else's first, then one baton has yet to write. @param {ReturnType<typeof wrappers>} files */
+const decidingFile = (files) => files.find((w) => w.state === "foreign") ?? files.find((w) => w.state !== "ours") ?? files[0];
+
+/** Writes every file of the command, or none while one of them belongs to someone else. @param {ReturnType<typeof wrappers>} files @returns {SetupResult} */
+function writeWrappers(files) {
+  const state = commandState(files);
   if (state === "foreign") return "conflict";
   if (state === "ours") return "unchanged";
-  writeAtomic(file, text, 0o755);
+  for (const w of files) if (w.state !== "ours") writeAtomic(w.file, w.text, 0o755);
   return "installed";
 }
 
@@ -237,8 +254,8 @@ export function linkStates(home, where = {}) {
     const same = JSON.stringify(entry) === JSON.stringify(desktopEntry(nodeFor()));
     return { ...base, state: same ? /** @type {const} */ ("ours") : /** @type {const} */ ("stale"), launcher: [entry.command, ...entry.args.slice(0, -1)] };
   });
-  const wrapper = path.join(home, ".local", "bin", "baton");
-  return { agents, cli: { path: tilde(home, wrapper), state: wrapperState(wrapper, wrapperText(nodeFor(), BIN)) } };
+  const files = wrappers(home, nodeFor());
+  return { agents, cli: { path: tilde(home, decidingFile(files).file), state: commandState(files) } };
 }
 
 /** @param {string} file @param {string} text @returns {"ours" | "absent" | "stale" | "foreign"} */
@@ -261,7 +278,6 @@ function wrapperState(file, text) {
 export function setup(home, opts) {
   const unknown = (opts.agents ?? []).filter((id) => !AGENTS.some((a) => a.id === id));
   if (unknown.length) throw new BatonError("usage", `unknown agent ${unknown.join(", ")}; choose from ${AGENTS.map((a) => a.id).join(", ")}`);
-  const wrapper = path.join(home, ".local", "bin", "baton");
   const node = nodeFor();
   const chosen = AGENTS.filter((a) => (opts.agents ? opts.agents.includes(a.id) : detected(home, a, opts)));
   const agents = chosen.map((a) => {
@@ -282,6 +298,7 @@ export function setup(home, opts) {
     }
     return { id: a.id, kind: a.install.kind, path: tilde(home, file), result, restart: null };
   });
-  const cli = opts.cli ? { path: tilde(home, wrapper), result: writeWrapper(wrapper, wrapperText(node, BIN)) } : null;
+  const files = opts.cli ? wrappers(home, node) : null;
+  const cli = files ? { path: tilde(home, decidingFile(files).file), result: writeWrappers(files) } : null;
   return { agents, cli };
 }

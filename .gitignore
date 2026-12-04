@@ -3,3 +3,5 @@ todo.md
 *.png
 build/
 !claude/icon.png
+evidence/
+release/
