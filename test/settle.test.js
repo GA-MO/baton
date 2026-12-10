@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DIALOG_URL } from "../src/dialogs.js";
-import { Inflight, QUIET_MS, SETTLE_CAP_MS, settle } from "../src/settle.js";
+import { Inflight, NextDocument, QUIET_MS, SETTLE_CAP_MS, loadingLimit, settle } from "../src/settle.js";
 
 /**
  * A page on a fake clock. `requests` are [start, end] ms after the action; `changes` are times the
@@ -99,4 +99,65 @@ test("a worker's own script does not hold the page", () => {
   f.onEvent("Network.requestWillBeSent", { requestId: "w", type: "Script", loaderId: "", frameId: "main", request: { url: "https://vercel.com/turbopack-worker.js" } }, 10);
   f.onEvent("Network.requestWillBeSent", { requestId: "app", type: "Script", loaderId: "L1", frameId: "main", request: { url: "https://vercel.com/app.js" } }, 10);
   assert.equal(f.openSince(0), 1, "only the page's own script holds it");
+});
+
+const TOP = "TOP-FRAME";
+const started = (/** @type {string} */ loaderId, /** @type {object} */ more = {}) => ({ frameId: TOP, url: `https://shop.example/${loaderId}`, loaderId, navigationType: "differentDocument", ...more });
+
+test("the top frame's next document counts as loading from its start until its server answers", () => {
+  const next = new NextDocument(TOP);
+  assert.equal(next.loading, undefined);
+  next.onEvent("Page.frameStartedNavigating", started("L1"), 100);
+  next.onEvent("Network.requestWillBeSent", { requestId: "L1", loaderId: "L1", type: "Document", frameId: TOP }, 101);
+  assert.deepEqual(next.loading, { url: "https://shop.example/L1", loaderId: "L1", since: 100 });
+  next.onEvent("Network.responseReceived", { requestId: "other" }, 200);
+  assert.ok(next.loading, "another request's answer is not the document's");
+  next.onEvent("Network.responseReceived", { requestId: "L1" }, 300);
+  assert.equal(next.loading, undefined);
+});
+
+test("a load ends when it fails, when the document commits, and when its response is no document", () => {
+  for (const [method, e] of /** @type {[string, object][]} */ ([
+    ["Network.loadingFailed", { requestId: "L1", errorText: "net::ERR_ABORTED" }],
+    ["Network.loadingFinished", { requestId: "L1" }],
+    ["Page.frameNavigated", { frame: { id: TOP } }],
+  ])) {
+    const next = new NextDocument(TOP);
+    next.onEvent("Page.frameStartedNavigating", started("L1"), 0);
+    next.onEvent(method, e, 10);
+    assert.equal(next.loading, undefined, method);
+  }
+});
+
+test("an iframe's load, a same-document navigation and an iframe committing leave the page as it was", () => {
+  const next = new NextDocument(TOP);
+  next.onEvent("Page.frameStartedNavigating", started("F1", { frameId: "CHILD" }), 0);
+  next.onEvent("Page.frameStartedNavigating", started("S1", { navigationType: "sameDocument" }), 0);
+  next.onEvent("Page.frameStartedNavigating", started("S2", { navigationType: "historySameDocument" }), 0);
+  assert.equal(next.loading, undefined);
+  next.onEvent("Page.frameStartedNavigating", started("L1"), 5);
+  next.onEvent("Page.frameNavigated", { frame: { id: "CHILD", parentId: TOP } }, 6);
+  assert.equal(next.loading?.loaderId, "L1");
+});
+
+test("reload, back and restore load a new document too, and a newer load replaces the one it cancelled", () => {
+  for (const navigationType of ["reload", "reloadBypassingCache", "restore", "restoreWithPost", "historyDifferentDocument"]) {
+    const next = new NextDocument(TOP);
+    next.onEvent("Page.frameStartedNavigating", started("L1", { navigationType }), 0);
+    assert.ok(next.loading, navigationType);
+  }
+  const next = new NextDocument(TOP);
+  next.onEvent("Page.frameStartedNavigating", started("L1"), 0);
+  next.onEvent("Page.frameStartedNavigating", started("L2"), 50);
+  next.onEvent("Network.loadingFailed", { requestId: "L1", canceled: true }, 51);
+  assert.deepEqual(next.loading, { url: "https://shop.example/L2", loaderId: "L2", since: 50 });
+});
+
+test("a call waits for the next document as long as its timeout, 0 without limit, and any other value as long as an action", () => {
+  assert.equal(loadingLimit(3000, 10_000), 3000);
+  assert.equal(loadingLimit(0.5, 10_000), 0.5);
+  assert.equal(loadingLimit(1e9, 10_000), 1e9);
+  assert.equal(loadingLimit(0, 10_000), Infinity);
+  for (const odd of [undefined, null, -1, -0.5, NaN, Infinity * -1, "3000", "", {}, [], true]) assert.equal(loadingLimit(odd, 10_000), 10_000, String(odd));
+  assert.equal(loadingLimit(Infinity, 10_000), Infinity);
 });

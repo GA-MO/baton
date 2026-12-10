@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { MAX_ACTIONS, appendAction, readActions } from "../src/actions.js";
+import { MAX_ACTIONS, appendAction, loggedReceipt, readActions } from "../src/actions.js";
 import { BatonError } from "../src/errors.js";
 import { Run } from "../src/runtime.js";
 import { controlSpace, jpegSize } from "../src/space.js";
@@ -42,6 +42,7 @@ async function fakeSpace() {
     press: act("press"),
     focus: async () => {},
     selectOption: act("selectOption"),
+    evaluate: async (/** @type {Function} */ fn) => (fn.name === "readTarget" ? { shown: true, kind: "select", multiple: false, options: [{ value: SECRET, label: SECRET, disabled: false }] } : Promise.reject(new Error("no page"))),
     setInputFiles: act("setInputFiles"),
     waitFor: async () => {},
     dragTo: act("dragTo"),
@@ -129,6 +130,12 @@ test("the timeline records each action's kind and target, and never typed text, 
   }
   if (POSIX_MODES) assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   await run.dispose();
+});
+
+test("the timeline records the page an action left loading, without its query or user info", () => {
+  const logged = loggedReceipt({ popups: [], loading: `https://user:${SECRET}@shop.example/pay?token=${SECRET}#${SECRET}` });
+  assert.deepEqual(logged, { loading: "https://shop.example/pay" });
+  assert.deepEqual(loggedReceipt({ popups: [] }), {});
 });
 
 test("pointer actions record the element's centre or the mouse point; other actions have no cursor", async () => {

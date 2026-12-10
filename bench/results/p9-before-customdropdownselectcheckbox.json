@@ -1,0 +1,75 @@
+{
+  "meta": {
+    "label": "p9-before",
+    "head": "434aa2a",
+    "date": "2026-12-09T13:56:02.968Z",
+    "n": 5,
+    "loadStart": [
+      10.99,
+      9.79,
+      8.35
+    ],
+    "loadEnd": [
+      8.92,
+      9.42,
+      8.26
+    ]
+  },
+  "scenarios": {
+    "select + checkbox + radio": {
+      "group": "actions",
+      "load": [
+        10.99,
+        9.79,
+        8.35
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 192,
+        "calls": 2,
+        "tokens": 180,
+        "chars": 463,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 2294,
+        "calls": 2,
+        "tokens": 253,
+        "chars": 753,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "custom dropdown: Radix-style select + cmdk combobox": {
+      "group": "actions",
+      "load": [
+        10.19,
+        9.67,
+        8.34
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 197,
+        "calls": 2,
+        "tokens": 115,
+        "chars": 294,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "0/5",
+        "ms": 1010,
+        "calls": 2,
+        "tokens": 190,
+        "chars": 634,
+        "notes": [
+          "baton: selectOption(\"@e63\") on page p1 was sent to the page, then failed (locator.selectOption: Error: Element is not a <select> element). It may or may not hav",
+          "baton: selectOption(\"@e68\") on page p1 was sent to the page, then failed (locator.selectOption: Error: Element is not a <select> element). It may or may not hav"
+        ],
+        "extra": {}
+      }
+    }
+  }
+}

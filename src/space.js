@@ -1,9 +1,9 @@
 // @ts-check
 
-import { readActions } from "./actions.js";
+import { readActions, safeUrl } from "./actions.js";
 import { BrowserUnavailableError, browserState, raiseAgentChrome, withCdp } from "./browser.js";
 import { connectCdp, getJson } from "./cdp.js";
-import { UNLOAD_RESTORE, UNLOAD_SHIM } from "./dialogs.js";
+import { DIALOG_DETACH, UNLOAD_RESTORE, UNLOAD_SHIM } from "./dialogs.js";
 import { BatonError, asBatonError } from "./errors.js";
 import { OVERLAY_ATTR, setOverlayAttr } from "./overlay-page.js";
 import { IDLE_FINISH_MINUTES, acquireLease, clearUserControl, finishSpace, leaseHolder, listSpaces, loadSpace, readControl, saveSpace, spaceLastUsed, writeControl } from "./store.js";
@@ -277,6 +277,53 @@ async function inEveryDocument(cdp, targetId, expression) {
     clearTimeout(timer);
     off();
   }
+}
+
+const ANSWER_TIMEOUT = 1_000;
+
+/**
+ * Stops the load of each page of a space no one holds that answers nothing because its next document
+ * has not arrived: Chrome holds every command for such a page until it does (settle.js NextDocument),
+ * and Playwright's connect waits for every page. A space a run or the user holds, a tab the user
+ * brought into a space, and a tab in no space may be waiting for that load, so they are left alone, as is a page that still answers
+ * nothing after the stop, such as one showing a dialog. Each stopped page is told no run attends it,
+ * which the run that left it could not do.
+ * @param {Paths} p @param {string} wsUrl @returns {Promise<{ id: number, label: string, url: string }[]>}
+ */
+export async function stopHeldLoads(p, wsUrl) {
+  const pages = listSpaces(p)
+    .filter((r) => leaseHolder(p, r.id) === undefined && readControl(p, r.id) !== "user")
+    .flatMap((r) => r.pages.filter((pg) => pg.origin !== "adopted").map((pg) => ({ id: r.id, label: pg.label, targetId: pg.targetId })));
+  if (pages.length === 0) return [];
+  const cdp = await connectCdp(wsUrl);
+  try {
+    const stopped = await Promise.all(
+      pages.map(async (pg) => {
+        try {
+          const { sessionId } = await cdp.send("Target.attachToTarget", { targetId: pg.targetId, flatten: true });
+          const answers = () => answersWithin(cdp.send("Runtime.evaluate", { expression: "0" }, sessionId), ANSWER_TIMEOUT);
+          if (await answers()) return [];
+          await cdp.send("Page.stopLoading", {}, sessionId);
+          if (!(await answers())) return [];
+          await answersWithin(cdp.send("Runtime.evaluate", { expression: `${DIALOG_DETACH}; (${setOverlayAttr})(${JSON.stringify([OVERLAY_ATTR.run, null])})` }, sessionId), ANSWER_TIMEOUT);
+          const { targetInfo } = await cdp.send("Target.getTargetInfo", { targetId: pg.targetId });
+          return [{ id: pg.id, label: pg.label, url: safeUrl(targetInfo.url) }];
+        } catch {
+          return [];
+        }
+      }),
+    );
+    return stopped.flat();
+  } finally {
+    cdp.close();
+  }
+}
+
+/** @param {Promise<unknown>} p @param {number} ms */
+function answersWithin(p, ms) {
+  /** @type {NodeJS.Timeout | undefined} */
+  let t;
+  return Promise.race([p.then(() => true, () => true), new Promise((r) => (t = setTimeout(r, ms, false)))]).finally(() => clearTimeout(t));
 }
 
 /**

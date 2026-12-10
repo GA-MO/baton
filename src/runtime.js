@@ -17,8 +17,10 @@ import { helpNotification, postNotification } from "./notify.js";
 import { ConsoleLog, NO_EMULATION, NetworkLog, consoleLine, describeEmulation, emulationCommands, isFailure, networkLine, nextEmulation, publicEmulation, readBoxes, readLayout, readVitals, requestText } from "./inspect.js";
 import { SelectorSyntaxError, parseSelector, soleRef } from "./selectors.js";
 import { doingText, doingVerb, readableTarget, stepText, stepVerb } from "./step-words.js";
-import { Inflight, domQuietInPage, settle } from "./settle.js";
+import { CLOSED_POPUP } from "./popup.js";
+import { Inflight, NextDocument, domQuietInPage, loadingLimit, settle } from "./settle.js";
 import { actionTimeout, isBlocked, notActionable, readCandidates } from "./actionable.js";
+import { assertSelectValue, chooseOption, disabledOption, noNativeOption, notADropdown, readTarget, waitForOptions } from "./dropdown.js";
 import { readOverlaySettings } from "./overlay.js";
 import { OVERLAY_ATTR, OVERLAY_STEP_EVENT, OVERLAY_TAG, markStep, setOverlayAttr } from "./overlay-page.js";
 import { detectAgent } from "./setup.js";
@@ -41,7 +43,10 @@ import { IDLE_FINISH_MINUTES, SpaceBusyError, acquireLease, clearUserControl, cr
 /** @typedef {{ url: string, title: string, dialogs: number }} PageView  `dialogs`: visible dialog and alertdialog elements */
 /** @typedef {{ url?: { from: string, to: string }, title?: { from: string, to: string }, dialogs?: { from: number, to: number } }} PageChanges */
 /** @typedef {import("./settle.js").Settled} Settled */
-/** @typedef {{ popups: { label: string, targetId: string }[], dialog?: DialogInfo, settled?: Settled } & PageChanges} Receipt */
+/**
+ * `loading` is the URL the page started loading during the action and has not shown yet.
+ * @typedef {{ popups: { label: string, targetId: string }[], dialog?: DialogInfo, settled?: Settled, loading?: string } & PageChanges} Receipt
+ */
 /** @typedef {{ kind: "unmanaged", targetId: string, title: string, url: string }} UnmanagedTab */
 /** @typedef {{ url: string | RegExp } | { selector: string }} HelpCondition */
 /** @typedef {import("./actions.js").ActionLine} ActionLine */
@@ -66,7 +71,7 @@ import { IDLE_FINISH_MINUTES, SpaceBusyError, acquireLease, clearUserControl, cr
  * @typedef {{ verb: string, effect: boolean, action: string, label?: string, detail?: string, hidden?: boolean, timeout?: unknown, blockers?: import("./actionable.js").Blockers, ready?: (l: PwLocator, timeout: number) => Promise<unknown>, send: (l: PwLocator, timeout: number) => Promise<unknown>, point?: (l: PwLocator) => Promise<Point | null>, reacts?: (l: PwLocator) => Promise<boolean> }} LocatorAction
  */
 
-/** @typedef {{ pw: PwPage, cdp: CDPSession, consoleLog: ConsoleLog, networkLog: NetworkLog, inflight: Inflight }} Bound */
+/** @typedef {{ pw: PwPage, cdp: CDPSession, consoleLog: ConsoleLog, networkLog: NetworkLog, inflight: Inflight, next: NextDocument }} Bound */
 
 export class StaleRefError extends Error {}
 
@@ -90,7 +95,10 @@ const ACTION_TIMEOUT = 10_000;
  */
 const BLOCKED_MS = 1_000;
 const NAVIGATION_TIMEOUT = 30_000;
+/** What a send returns when its input started a navigation that has not committed: the page answers nothing until it does, so the receipt reads nothing from it. */
+const LOADING = Symbol("loading");
 const EMPTY_SNAPSHOT_WAIT = 2_000;
+const LOADING_POLL = 50;
 /**
  * How long a click or key press waits for the page to open a panel or change its URL or title, so the
  * receipt can say so. Measured on a local page: a click that changes nothing takes about 130 ms with
@@ -885,16 +893,20 @@ export class Page {
       const consoleLog = new ConsoleLog(Date.now());
       const networkLog = new NetworkLog();
       const inflight = new Inflight();
+      const next = new NextDocument(this.targetId);
       for (const m of CONSOLE_EVENTS) b.cdp.on(/** @type {any} */ (m), (/** @type {any} */ e) => consoleLog.onEvent(m, e));
       for (const m of NETWORK_EVENTS)
         b.cdp.on(/** @type {any} */ (m), (/** @type {any} */ e) => {
           networkLog.onEvent(m, e);
           inflight.onEvent(m, e, Date.now());
+          next.onEvent(m, e, Date.now());
         });
+      b.cdp.on("Page.frameStartedNavigating", (e) => next.onEvent("Page.frameStartedNavigating", e, Date.now()));
       b.cdp.on("Page.frameDetached", (e) => inflight.onEvent("Page.frameDetached", e, Date.now()));
       // A dialog the user answered, or the run dismissed on taking the space back, is no longer open.
       b.cdp.on("Page.javascriptDialogClosed", () => (this.#dialog = undefined));
       b.cdp.on("Page.frameNavigated", (/** @type {{ frame: { parentId?: string } }} */ e) => {
+        next.onEvent("Page.frameNavigated", e, Date.now());
         if (!e.frame.parentId) this.#userLeave = undefined;
       });
       b.pw.evaluate(setOverlayAttr, [OVERLAY_ATTR.run, "1"]).catch(() => {});
@@ -907,7 +919,7 @@ export class Page {
         b.cdp.send("Network.enable", { maxTotalBufferSize: 20_000_000, maxResourceBufferSize: 5_000_000 }),
         b.cdp.send("Performance.enable"),
       ]);
-      return { ...b, consoleLog, networkLog, inflight };
+      return { ...b, consoleLog, networkLog, inflight, next };
     })();
     return this.#bound;
   }
@@ -943,7 +955,8 @@ export class Page {
   async _detach() {
     await this._dismissLeftover();
     const bound = await this.#bound?.catch(() => undefined);
-    if (!bound) return;
+    // A page loading its next document answers none of these until it arrives.
+    if (!bound || bound.next.loading) return;
     await this._keepRefs();
     await withTimeout(bound.cdp.send("Runtime.evaluate", { expression: DIALOG_DETACH }), VIEW_TIMEOUT, "answer from the page").catch(() => {});
     await this._setOverlayAttr(OVERLAY_ATTR.run, null);
@@ -1110,10 +1123,22 @@ export class Page {
     console.log(`[baton] page ${this.label} still had ${info.type === "alert" ? "an" : "a"} ${info.type} dialog open when the script ended; baton dismissed it`);
   }
 
-  async #pw() {
+  /** @param {unknown} [wait] @returns {Promise<PwPage>} */
+  async #pw(wait) {
+    const limit = loadingLimit(wait, ACTION_TIMEOUT);
+    for (;;) {
+      const { pw, next } = await this.#boundWhileLoading();
+      const loading = next.loading;
+      if (!loading) return pw;
+      if (Date.now() - loading.since >= limit) throw stillLoading(this.label, loading);
+      await sleep(LOADING_POLL);
+    }
+  }
+
+  async #boundWhileLoading() {
     this.#space._assertControl();
     if (this.#run.browserClosed) throw browserClosedError();
-    return (await this.#bind()).pw;
+    return this.#bind();
   }
 
   /** @param {PwDialog} d */
@@ -1188,8 +1213,10 @@ export class Page {
     // Raw mouse input at a point under the overlay's bar would press its buttons, so the bar lets it
     // through; the reads before and after carry the switch, so it costs no call of its own. A locator
     // action needs none: the buttons take only a person's pointer (overlay-page.js).
-    const before = await this.#view(action.raw ? "set" : undefined).catch(() => undefined);
-    let through = action.raw === true && before !== undefined;
+    const { next } = await this.#bind();
+    const loadingBefore = next.loading !== undefined;
+    const before = await (loadingBefore ? this.#recorded() : this.#view(action.raw ? "set" : undefined)).catch(() => undefined);
+    let through = action.raw === true && !loadingBefore && before !== undefined;
     await action.ready?.();
     const marked = action.mark?.();
     const [cursor, reacts] = await Promise.all([action.point?.().catch(() => null), action.reacts ? action.reacts().catch(() => react) : react, action.ready && marked]);
@@ -1199,14 +1226,15 @@ export class Page {
     let opened = () => {};
     const dialogOpened = new Promise((res) => (opened = () => res(undefined)));
     this.#dialogWaiters.push(opened);
+    const startedAt = Date.now();
     try {
-      const startedAt = Date.now();
       const sent = action.send();
       sent.catch(() => {});
-      await Promise.race([sent, dialogOpened]);
+      const result = await Promise.race([sent, dialogOpened]);
       await new Promise((r) => setImmediate(r));
       /** @type {Receipt} */
       const receipt = { popups: [] };
+      if (result === LOADING) return { popups: [...this.#popups], ...(next.loading && { loading: next.loading.url }) };
       // A JS dialog blocks the page, so the page cannot be asked anything until it is closed.
       if (!this.#dialog && before && reacts) {
         const settled = await Promise.race([this.#settle(startedAt), dialogOpened]);
@@ -1215,16 +1243,21 @@ export class Page {
       receipt.popups = [...this.#popups];
       const dialog = /** @type {{ info: DialogInfo } | undefined} */ (this.#dialog);
       if (dialog) receipt.dialog = dialog.info;
+      else if (next.loading) receipt.loading = next.loading.url;
       else if (before) {
         const after = await this.#view(through ? "clear" : undefined).catch((e) => (action.effect ? Promise.reject(e) : undefined));
         if (after) through = false;
         Object.assign(receipt, pageChanges(before, after));
+        if (loadingBefore) delete receipt.dialogs;
       }
       return receipt;
     } catch (e) {
       const gone = await this.#run._browserGone(e, action.effect ? action.name : undefined);
       if (gone !== e) throw gone;
-      throw action.effect ? effectUnknown(action.name, this.label, e) : e;
+      const loading = next.loading;
+      const sentInputStartedLoad = action.effect && loading !== undefined && loading.since >= startedAt && !(e instanceof BatonError);
+      if (sentInputStartedLoad) return { popups: [...this.#popups], loading: loading.url };
+      throw action.effect && !(e instanceof BatonError) ? effectUnknown(action.name, this.label, e) : e;
     } finally {
       this.#dialogWaiters = this.#dialogWaiters.filter((w) => w !== opened);
       // A page showing a dialog answers nothing until it closes: the clear is sent and lands then.
@@ -1255,7 +1288,7 @@ export class Page {
     const probe = {
       open: () => inflight.openSince(since),
       domQuiet: (quiet, max) =>
-        pw.evaluate(domQuietInPage, { quiet, max }).then(
+        pw.evaluate(domQuietInPage, { quiet, max, closedPopup: CLOSED_POPUP }).then(
           (still) => (still ? "quiet" : "busy"),
           (e) => (/Execution context was destroyed/.test(String(e?.message)) ? "gone" : Promise.reject(e)),
         ),
@@ -1276,7 +1309,7 @@ export class Page {
     const deadline = Date.now() + VIEW_TIMEOUT;
     for (;;) {
       try {
-        return await withTimeout(pw.evaluate(readView, acting && { tag: OVERLAY_TAG, attr: OVERLAY_ATTR.acting, set: acting === "set" }), Math.max(deadline - Date.now(), 0), "answer from the page");
+        return await withTimeout(pw.evaluate(readView, { closedPopup: CLOSED_POPUP, acting: acting && { tag: OVERLAY_TAG, attr: OVERLAY_ATTR.acting, set: acting === "set" } }), Math.max(deadline - Date.now(), 0), "answer from the page");
       } catch (e) {
         if (!/Execution context was destroyed/.test(String(/** @type {any} */ (e)?.message)) || Date.now() >= deadline) throw e;
       }
@@ -1284,13 +1317,24 @@ export class Page {
   }
 
   /**
+   * The URL and title of the history entry the page shows, which the browser gives while the page
+   * loads its next document. The receipt leaves its dialogs out. @returns {Promise<PageView>}
+   */
+  async #recorded() {
+    const { cdp } = await this.#bind();
+    const { currentIndex, entries } = /** @type {any} */ (await cdp.send("Page.getNavigationHistory"));
+    const shown = entries[currentIndex];
+    return { url: String(shown.url), title: String(shown.title), dialogs: 0 };
+  }
+
+  /**
    * Agents mean what they can see: every step but a ref matches visible elements only, so text hidden
    * in a collapsed form behind a dialog never wins. `{ hidden: true }` keeps hidden matches, for file
    * inputs, layout boxes and waits for an element to go away.
-   * @param {string} selector @param {{ hidden?: boolean }} [options] @returns {Promise<PwLocator>}
+   * @param {string} selector @param {{ hidden?: boolean, loadingWait?: number }} [options] @returns {Promise<PwLocator>}
    */
   async _locate(selector, options = {}) {
-    return this.#locator(await this.#pw(), selector, options);
+    return this.#locator(await this.#pw(options.loadingWait), selector, options);
   }
 
   /**
@@ -1308,7 +1352,8 @@ export class Page {
 
   /** Like _urlMatches: a visible element matches `selector`. @param {string} selector */
   async _shows(selector) {
-    const { pw } = await this.#bind();
+    const { pw, next } = await this.#bind();
+    if (next.loading) return false;
     return (await this.#locator(pw, selector)).first().isVisible();
   }
 
@@ -1471,7 +1516,7 @@ export class Page {
   async #actOn(selector, step, react) {
     const call = step.verb.replace(/\(.*$/, "");
     const timeout = step.timeout === undefined ? ACTION_TIMEOUT : actionTimeout(call, step.timeout);
-    const loc = await this._locate(selector, { hidden: step.hidden });
+    const loc = await this._locate(selector, { hidden: step.hidden, loadingWait: timeout });
     const rewrite = async (/** @type {unknown} */ e) => Promise.reject(await this.#explain(e, selector));
     const { ready, send, point, reacts } = step;
     // An explicit timeout is the agent asking to wait that long, a spinner's overlay included.
@@ -1498,7 +1543,7 @@ export class Page {
   }
 
   async url() {
-    return (await this.#pw()).url();
+    return (await this.#boundWhileLoading()).pw.url();
   }
   async title() {
     return (await this.#pw()).title();
@@ -1596,10 +1641,10 @@ export class Page {
 
   /** Visible text of the one element `selector` matches. @param {string} selector @param {{ timeout?: number }} [options] */
   async innerText(selector, options = {}) {
-    const loc = await this._locate(selector);
+    const loc = await this._locate(selector, { loadingWait: options.timeout });
     return this._logged({ action: "innerText", target: this.#describe(selector) }, async () => {
       const text = await loc.innerText({ timeout: options.timeout }).catch(async (e) => Promise.reject(await this.#explain(e, selector)));
-      return pageContent(text, this.#run.boundary, `${this.label} ${(await this.#pw()).url()}`);
+      return pageContent(text, this.#run.boundary, `${this.label} ${(await this.#boundWhileLoading()).pw.url()}`);
     });
   }
 
@@ -1656,7 +1701,7 @@ export class Page {
     /** @type {PwPage} */
     let pw;
     try {
-      pw = await this.#pw();
+      ({ pw } = await this.#boundWhileLoading());
     } catch (e) {
       this.#space._noteBlocked(e, `Go to ${safeUrl(url)}`);
       throw e;
@@ -1665,12 +1710,12 @@ export class Page {
   }
   /** @param {{ waitUntil?: "load" | "domcontentloaded" | "networkidle" | "commit", timeout?: number }} [options] */
   async reload(options) {
-    const pw = await this.#pw();
+    const { pw } = await this.#boundWhileLoading();
     return this._receipt({ name: "reload", effect: false, log: { action: "reload", target: null }, send: () => pw.reload(options) }, true);
   }
   /** @param {string | RegExp | ((u: URL) => boolean)} url @param {{ timeout?: number, waitUntil?: "load" | "domcontentloaded" | "networkidle" | "commit" }} [options] */
   async waitForURL(url, options) {
-    const pw = await this.#pw();
+    const { pw } = await this.#boundWhileLoading();
     const shown = typeof url === "function" ? "(function)" : typeof url === "string" && URL.canParse(url) ? safeUrl(url) : String(url);
     const target = `url ${shown}`;
     await this._logged({ action: "wait", target }, () => pw.waitForURL(url, options));
@@ -1678,7 +1723,7 @@ export class Page {
   /** @param {string} selector @param {{ state?: "attached" | "detached" | "visible" | "hidden", timeout?: number }} [options] */
   async waitForSelector(selector, options = {}) {
     const state = options.state ?? "visible";
-    const loc = await this._locate(selector, { hidden: state !== "visible" });
+    const loc = await this._locate(selector, { hidden: state !== "visible", loadingWait: options.timeout });
     await this._logged({ action: "wait", target: `${this.#describe(selector)} ${state}` }, () =>
       loc
         .first()
@@ -1688,12 +1733,12 @@ export class Page {
   }
   /** @param {"load" | "domcontentloaded" | "networkidle"} [state] @param {{ timeout?: number }} [options] */
   async waitForLoadState(state, options) {
-    const pw = await this.#pw();
+    const pw = await this.#pw(options?.timeout ?? NAVIGATION_TIMEOUT);
     await this._logged({ action: "wait", target: state ?? "load" }, () => pw.waitForLoadState(state, options));
   }
   /** @param {string | ((arg: any) => unknown)} fn @param {any} [arg] @param {{ timeout?: number, polling?: number | "raf" }} [options] */
   async waitForFunction(fn, arg, options) {
-    const pw = await this.#pw();
+    const pw = await this.#pw(options?.timeout);
     return this._logged({ action: "wait", target: "function" }, async () => (await pw.waitForFunction(/** @type {any} */ (fn), arg, options)).jsonValue());
   }
   /** @param {number} ms */
@@ -1708,7 +1753,7 @@ export class Page {
    * @param {"popup" | "download" | "dialog" | "filechooser"} event @param {{ timeout?: number }} [options]
    */
   async waitForEvent(event, options = {}) {
-    const pw = await this.#pw();
+    const { pw } = await this.#boundWhileLoading();
     const timeout = options.timeout ?? NAVIGATION_TIMEOUT;
     switch (event) {
       case "popup":
@@ -1727,7 +1772,9 @@ export class Page {
 
   /** Download events name the frame that started them. */
   async #frameIds() {
-    const { cdp } = await this.#bind();
+    const { cdp, next } = await this.#bind();
+    // The frame tree is the page's to answer; a download from the load itself comes from the top frame.
+    if (next.loading) return new Set([this.targetId]);
     const { frameTree } = /** @type {any} */ (await cdp.send("Page.getFrameTree"));
     /** @type {Set<string>} */
     const ids = new Set();
@@ -1760,7 +1807,7 @@ export class Page {
   }
   /** @param {string} source @param {string} target @param {{ timeout?: number, label?: string }} [options] */
   async dragAndDrop(source, target, options = {}) {
-    const to = await this._locate(target);
+    const to = await this._locate(target, { loadingWait: options.timeout });
     return this.#act(source, {
       verb: "dragAndDrop",
       action: "drag",
@@ -1778,17 +1825,49 @@ export class Page {
   fill(selector, value, options = {}) {
     return this.#act(selector, { verb: "fill", action: "fill", label: options.label, effect: false, timeout: options.timeout, blockers: { disabled: true }, send: (l, timeout) => l.fill(value, { timeout }) });
   }
-  /** @param {string} selector @param {any} value @param {{ timeout?: number, label?: string }} [options] */
-  selectOption(selector, value, options = {}) {
-    return this.#act(selector, {
+  /**
+   * Its receipt says which option it took, and `confirmed: false` when the page showed no sign of it.
+   * @param {string} selector @param {unknown} value @param {{ timeout?: number, label?: string }} [options]
+   */
+  async selectOption(selector, value, options = {}) {
+    assertSelectValue(value);
+    /** @type {import("./dropdown.js").Target | undefined} */
+    let target;
+    /** @type {import("./dropdown.js").Picked | undefined} */
+    let picked;
+    const receipt = await this.#act(selector, {
       verb: "selectOption",
       action: "select",
       label: options.label,
       effect: true,
       timeout: options.timeout,
-      ready: (l, timeout) => l.waitFor({ timeout, state: "visible" }),
-      send: (l, timeout) => l.selectOption(value === null ? [] : value, { timeout }),
+      ready: async (l, timeout) => {
+        target = await l.evaluate(readTarget, undefined, { timeout });
+        if (target.shown) return;
+        await l.waitFor({ timeout, state: "visible" });
+        target = await l.evaluate(readTarget, undefined, { timeout });
+      },
+      send: async (l, timeout) => {
+        target ??= await l.evaluate(readTarget);
+        if (target.kind === "select") {
+          const grace = options.timeout === undefined ? undefined : timeout || Infinity;
+          const { select, missing, disabled } = await waitForOptions(target, (t) => l.evaluate(readTarget, undefined, { timeout: t }), value, grace);
+          if (missing.length > 0) throw noNativeOption(selector, select.options, missing);
+          if (disabled) throw disabledOption(selector, disabled);
+          return l.selectOption(value === null ? [] : value, { timeout });
+        }
+        if (target.kind === "other") throw notADropdown(selector, (await candidatesOf(l)).candidates[0]?.what ?? "an element");
+        const blockers = options.timeout === undefined ? { covered: true, disabled: true } : undefined;
+        const open = async () => {
+          await this.#whenActionable(selector, l, (t) => l.click({ timeout: t, trial: true }), timeout, blockers);
+          await l.click({ timeout });
+        };
+        const { navigating, ...pick } = await chooseOption({ control: l, kind: target.kind, value, selector, timeout, open });
+        picked = pick;
+        return navigating ? LOADING : undefined;
+      },
     }, true);
+    return { ...receipt, ...picked };
   }
   /** @param {string} selector @param {{ timeout?: number, label?: string }} [options] */
   async focus(selector, options = {}) {
@@ -1833,7 +1912,7 @@ export class Page {
     return (Array.isArray(files) ? files : [files]).map((f) => this.#run.agentPath(f, "setInputFiles"));
   }
   async close() {
-    const pw = await this.#pw();
+    const { pw } = await this.#boundWhileLoading();
     await this._logged({ action: "close", target: null }, () => pw.close());
     this.#space._forget(this.label);
   }
@@ -2273,6 +2352,16 @@ export function pageChanges(before, after) {
   return out;
 }
 
+/** @param {string} label @param {{ url: string, since: number }} loading */
+function stillLoading(label, loading) {
+  const s = ((Date.now() - loading.since) / 1000).toFixed(1);
+  return new BatonError(
+    "page-loading",
+    `page ${label} is still loading ${loading.url}: its server has not answered in ${s} s, and Chrome answers nothing about the page until it does. ` +
+      `Call waitForURL() to keep waiting for it, or goto() to load another page`,
+  );
+}
+
 /**
  * The error for an action that failed after its input was sent: the page may have acted on it.
  * @param {string} action @param {string} label @param {unknown} cause
@@ -2340,15 +2429,16 @@ async function reactsToPointer(l) {
 }
 
 /**
- * Runs in the page: what a receipt compares before and after an action.
- * @param {{ tag: string, attr: string, set: boolean } | undefined} acting
+ * Runs in the page: what a receipt compares before and after an action. A closed popup still playing
+ * its exit animation is not counted as a dialog.
+ * @param {{ closedPopup: string, acting: { tag: string, attr: string, set: boolean } | undefined }} a
  */
-function readView(acting) {
+function readView({ closedPopup, acting }) {
   if (acting) for (const el of document.getElementsByTagName(acting.tag)) acting.set ? el.setAttribute(acting.attr, "1") : el.removeAttribute(acting.attr);
   return {
     url: location.href,
     title: document.title,
-    dialogs: [...document.querySelectorAll("[role=dialog], [role=alertdialog], dialog[open]")].filter((e) => e.checkVisibility()).length,
+    dialogs: [...document.querySelectorAll("[role=dialog], [role=alertdialog], dialog[open]")].filter((e) => e.checkVisibility() && !e.closest(closedPopup)).length,
   };
 }
 

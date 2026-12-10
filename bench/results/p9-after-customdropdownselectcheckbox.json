@@ -1,0 +1,72 @@
+{
+  "meta": {
+    "label": "p9-after",
+    "head": "fe6d282",
+    "date": "2026-12-09T13:56:39.187Z",
+    "n": 5,
+    "loadStart": [
+      8.15,
+      9.24,
+      8.21
+    ],
+    "loadEnd": [
+      6.35,
+      8.71,
+      8.05
+    ]
+  },
+  "scenarios": {
+    "select + checkbox + radio": {
+      "group": "actions",
+      "load": [
+        8.15,
+        9.24,
+        8.21
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 194,
+        "calls": 2,
+        "tokens": 180,
+        "chars": 463,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 2045,
+        "calls": 2,
+        "tokens": 251,
+        "chars": 753,
+        "notes": [],
+        "extra": {}
+      }
+    },
+    "custom dropdown: Radix-style select + cmdk combobox": {
+      "group": "actions",
+      "load": [
+        6.55,
+        8.83,
+        8.08
+      ],
+      "ab": {
+        "ok": "5/5",
+        "ms": 191,
+        "calls": 2,
+        "tokens": 115,
+        "chars": 294,
+        "notes": [],
+        "extra": {}
+      },
+      "baton": {
+        "ok": "5/5",
+        "ms": 2229,
+        "calls": 2,
+        "tokens": 175,
+        "chars": 490,
+        "notes": [],
+        "extra": {}
+      }
+    }
+  }
+}

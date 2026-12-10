@@ -45,6 +45,55 @@ export class Inflight {
   }
 }
 
+const SAME_DOCUMENT = new Set(["sameDocument", "historySameDocument"]);
+/** A download or a 204 ends a load without a new document. */
+const LOAD_ENDS = new Set(["Network.responseReceived", "Network.loadingFailed", "Network.loadingFinished"]);
+
+/**
+ * The document the page's top frame is loading and has not shown yet. Until it commits, Chrome holds
+ * every command for the page (measured, Chrome 158: Runtime.evaluate and Page.enable answer nothing
+ * while the server has not answered), so a call made then waits as long as the server does. Fed from
+ * the page's Page and Network events, which Chrome sends meanwhile.
+ */
+export class NextDocument {
+  #frameId;
+  /** @type {{ url: string, loaderId: string, since: number } | undefined} */
+  #loading;
+
+  /** @param {string} frameId the top frame's id, which is the page's target id */
+  constructor(frameId) {
+    this.#frameId = frameId;
+  }
+
+  /** @param {string} method @param {any} e @param {number} now */
+  onEvent(method, e, now) {
+    if (method === "Page.frameStartedNavigating") {
+      if (e.frameId === this.#frameId && !SAME_DOCUMENT.has(e.navigationType)) this.#loading = { url: e.url, loaderId: e.loaderId, since: now };
+    } else if (method === "Page.frameNavigated") {
+      if (!e.frame.parentId) this.#loading = undefined;
+    } else if (LOAD_ENDS.has(method) && this.#loading?.loaderId === e.requestId) {
+      // Chrome gives a document's request the id of its loader.
+      this.#loading = undefined;
+    }
+  }
+
+  /** @returns {{ url: string, since: number } | undefined} */
+  get loading() {
+    return this.#loading;
+  }
+}
+
+/**
+ * How long a call with timeout `wait` waits for the page's next document, counted from the load's
+ * start: 0 waits with no limit, as a timeout of 0 does, and a value that is no timeout, such as
+ * undefined, a negative number or a string, waits `fallback` ms; Playwright then answers for the value.
+ * @param {unknown} wait @param {number} fallback
+ */
+export function loadingLimit(wait, fallback) {
+  if (wait === 0) return Infinity;
+  return typeof wait === "number" && wait > 0 ? wait : fallback;
+}
+
 /**
  * `domQuiet` resolves "quiet" once the DOM has not changed for `quietMs`, "busy" if it kept changing
  * for `maxMs`, and "gone" when a navigation replaced the document.
@@ -69,8 +118,12 @@ export async function settle(probe, capMs = SETTLE_CAP_MS) {
   }
 }
 
-/** Runs in the page: resolves true once the DOM has been still for `quiet` ms, false after `max` ms. */
-export function domQuietInPage(/** @type {{ quiet: number, max: number }} */ { quiet, max }) {
+/**
+ * Runs in the page: resolves true once the DOM has been still for `quiet` ms, false after `max` ms.
+ * A popup matching `closedPopup` has closed: its exit animation and its removal are not changes, nor
+ * are the focus guards Radix removes along with it.
+ */
+export function domQuietInPage(/** @type {{ quiet: number, max: number, closedPopup: string }} */ { quiet, max, closedPopup }) {
   return new Promise((resolve) => {
     /** @type {ReturnType<typeof setTimeout> | undefined} */
     let still;
@@ -84,7 +137,19 @@ export function domQuietInPage(/** @type {{ quiet: number, max: number }} */ { q
       clearTimeout(still);
       still = setTimeout(() => finish(true), quiet);
     };
-    const observer = new MutationObserver(arm);
+    /** A removed node no longer shows where it sat, so closed popups are noted while they are in the page. */
+    const closing = new WeakSet();
+    const note = () => document.querySelectorAll(closedPopup).forEach((e) => closing.add(e));
+    const inClosing = (/** @type {Node} */ n) => n.isConnected && (n instanceof Element ? n : n.parentElement)?.closest(closedPopup) != null;
+    const leaves = (/** @type {Node} */ n) => closing.has(n) || (n instanceof Element && [...n.children].some((c) => closing.has(c)));
+    const removes = (/** @type {MutationRecord} */ r, /** @type {(n: Node) => boolean} */ ok) => r.type === "childList" && r.addedNodes.length === 0 && [...r.removedNodes].every(ok);
+    const observer = new MutationObserver((records) => {
+      note();
+      const popupLeft = records.some((r) => removes(r, leaves));
+      const guard = (/** @type {Node} */ n) => popupLeft && n instanceof Element && n.matches("[data-radix-focus-guard]");
+      if (records.some((r) => !inClosing(r.target) && !removes(r, (n) => leaves(n) || guard(n)))) arm();
+    });
+    note();
     const end = setTimeout(() => finish(false), max);
     observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
     arm();

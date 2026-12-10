@@ -212,7 +212,7 @@ test(
       assert.equal(typeof evidence.targets.page, "number", "CDP still listed its targets");
       const status = await f.cli("status", "--json");
       assert.deepEqual(JSON.parse(status.stdout).lastRenderHang, { at: evidence.at, file });
-      assert.match((await f.cli("status")).stdout, new RegExp(`last render hang ${evidence.at}: ${file}`));
+      assert.ok((await f.cli("status")).stdout.replace(/\s+/g, "").includes(`Renderhang${evidence.at}·${file}`), "status names the hang, wrapped to the terminal");
       assert.equal(r.stdout.trim(), "sid=kept", "the page loaded in the new Chrome, signed in");
       assert.notEqual(f.chromePid(), stuck);
       assert.ok(r.ms < 30_000, `recovered in ${r.ms} ms`);

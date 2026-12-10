@@ -132,6 +132,23 @@ of an empty string.
 page, or `{ scope: "subtree", root: "@e12" }` for one part (a dialog, a drawer,
 an iframe). `root` also takes a selector: `root: "loc=role:dialog"`.
 
+`selectOption(selector, value)` picks from any dropdown in one call: a
+`<select>`, or a custom one such as Radix Select or a combobox with a search
+box. A snapshot calls both kinds `combobox`. Pass the dropdown's ref and the
+option's name, as in `page.selectOption("@e14", "Paid")`. Do not click it open
+first or take a snapshot to find the option: Baton opens the list, finds the
+option by its name (exact, then in any case, then the one name that contains
+it), types the name in the list's search box when the list has not rendered
+it, and clicks it. A ref of a list that is already open, or of one of its
+options, works too. The receipt has `selected: "Paid"`. It has
+`unchanged: true` when the option was already chosen: Baton leaves it alone,
+since a second click clears some comboboxes. `confirmed: false` means the
+list closed but the page shows no sign of the pick, such as a filter button
+that shows a count, or that the pick started loading a new page that had not
+arrived when the call ended; check it in a snapshot. A `<select>` also takes
+`{ label }`, `{ value }`, `{ index }`, an array or `null`; a custom dropdown
+takes a name or `{ label }` only.
+
 ### Delta snapshots for big pages
 
 On a page you will look at again and again, such as a long table or a board,
@@ -451,7 +468,7 @@ if the page does not handle it.
 
 ## Popups, dialogs, files
 
-Actions return a receipt `{ popups, dialog?, url?, title?, dialogs?, settled? }`.
+Actions return a receipt `{ popups, dialog?, url?, title?, dialogs?, settled?, loading? }`.
 
 - `url`, `title` and `dialogs` appear only when the action changed them, as
   `{ from, to }`. `dialogs` counts visible modals and drawers (role `dialog`
@@ -460,6 +477,13 @@ Actions return a receipt `{ popups, dialog?, url?, title?, dialogs?, settled? }`
 - `settled` is `{ ms }`, how long the action waited for the page, plus
   `busy` when it stopped waiting at 5 s. A click into a plain text field does
   not wait and has no `settled`.
+- `loading` is the URL the action started loading and the page has not shown
+  yet: its server has not answered within the action's `timeout`. Chrome
+  answers nothing about the page until it does, so wait with
+  `waitForURL()`, or `goto()` another page. Other calls on the page wait for
+  it until 10 s (or their `timeout`) after it began, then fail with code
+  `page-loading`. Before checking whether a submit went through, let it
+  arrive.
 - After a click that opens a modal, drawer or menu, take a snapshot of it
   before acting in it: `snapshot({ scope: "subtree", root: "loc=role:dialog"
   })` shows only the panel, and `loc=role:dialog >> text=Save` finds a
@@ -633,7 +657,22 @@ acted on it.
   visible element fails after 1 s when it is disabled (`click()`,
   `dblclick()`, `fill()`) or covered on screen (`click()` without a
   `position`, `dblclick()`, `hover()`, `dragAndDrop()`). Fix the selector, close what covers it, or pass a
-  `timeout` to wait for it, and try again.
+  `timeout` to wait for it, and try again. `selectOption()` also fails this
+  way, at once, on a value the dropdown lacks (the error lists its options),
+  on a `<select>` option that is disabled, on an option it could not click,
+  and on an element that is no dropdown (click it, then the option). Baton
+  may have opened a custom dropdown's list to read it; it closes it again.
+- Code `not-selected` means `selectOption()` clicked a dropdown and it did
+  not respond: no options showed after opening, or the list stayed open
+  without marking the clicked option chosen. Take a snapshot before trying
+  again.
+- Code `page-loading` means the page is loading a page whose server has not
+  answered, and Chrome answers nothing about it until that page arrives.
+  `waitForURL()` keeps waiting; `goto()` loads another page instead. If a
+  run ends with its page in that state, the next run stops that load once
+  its connect has waited 2 s, and prints a `[baton]` line naming the page.
+  It leaves alone pages of a space another run or the user holds, and tabs
+  the user brought into a space.
 - Code `browser-closed` (exit 3) means the agent Chrome closed during the run:
   it crashed or the user stopped it. The next `baton run` starts it again.
   The space keeps its id but its pages are gone, so resume it by id and open

@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dropdowns</title>
+<!-- Also MUI Autocomplete, which removes its listbox when the text matches nothing, Headless UI's
+     Listbox, whose button names its list only while it is open, and pieces of a page that show how a
+     receipt settles: a popup closing, a Collapsible at rest and a Tooltip trigger. -->
+<!-- The DOM of Radix Select 2.2.5 and of shadcn's combobox (Popover 1.1.14 + cmdk 1.1.1) as measured
+     on esm.sh, without the CDN: a trigger with role=combobox and aria-controls, a list in a portal that
+     hides the rest of the page from assistive tech, data-state=checked on the chosen option, cmdk's
+     aria-selected on the highlighted one, a chosen cmdk option that clears on a second click, an
+     opening animation and a list of 60 that scrolls. Every pick lands in window.picked. -->
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 24px; }
+  .row { display: flex; gap: 16px; align-items: center; margin: 12px 0; }
+  .row > label { width: 90px; }
+  button { font: inherit; padding: 6px 10px; min-width: 180px; text-align: left; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer; }
+  [data-radix-popper-content-wrapper] { position: absolute; z-index: 50; }
+  [role=listbox], [role=dialog] { background: #fff; border: 1px solid #ccc; border-radius: 6px; box-shadow: 0 4px 16px #0002; min-width: 180px; }
+  [data-state=open] { animation: open 150ms ease-out; }
+  [role=dialog][data-state=closed] { animation: open 150ms ease-in reverse forwards; }
+  @keyframes open { from { opacity: 0; transform: scale(0.95) translateY(-4px); } }
+  .viewport { max-height: 200px; overflow-y: auto; padding: 4px; }
+  [role=option] { padding: 6px 8px; border-radius: 4px; cursor: default; user-select: none; }
+  [role=option][data-highlighted], [cmdk-item][data-selected=true] { background: #eef; }
+  [role=option][data-state=checked] { font-weight: 600; }
+  .check { opacity: 0; } .check.on { opacity: 1; }
+  [cmdk-input] { border: 0; border-bottom: 1px solid #ccc; padding: 8px; width: 100%; box-sizing: border-box; outline: none; }
+  ul[role=listbox] { list-style: none; margin: 0; padding: 4px; position: absolute; }
+</style>
+</head>
+<body>
+<main id="app">
+  <h1>Order filters</h1>
+  <div class="row"><label for="fruit">Fruit</label><select id="fruit"><option value="a">Apple</option><option value="b">Banana</option><option value="c">Cherry</option></select></div>
+  <div class="row"><label for="sizes">Sizes</label><select id="sizes" multiple size="3"><option>S</option><option>M</option><option>L</option></select></div>
+  <div class="row"><label id="status-label">Status</label><button id="status" type="button" role="combobox" aria-labelledby="status-label status" aria-controls="radix-:r1:" aria-expanded="false" aria-autocomplete="none" data-state="closed"><span>Pending</span></button></div>
+  <div class="row"><label id="country-label">Country</label><button id="country" type="button" role="combobox" aria-labelledby="country-label country" aria-controls="radix-:r2:" aria-expanded="false" aria-autocomplete="none" data-state="closed"><span>Select a country</span></button></div>
+  <div class="row"><label for="category">Category</label><button id="category" type="button" role="combobox" aria-label="Category" aria-expanded="false" aria-controls="radix-:r3:" aria-haspopup="dialog" data-state="closed"><span>Select category...</span> <span aria-hidden="true">⌄</span></button></div>
+  <div class="row"><label>Priority</label><button id="priority" type="button" aria-label="Priority" aria-haspopup="listbox" aria-expanded="false">Normal</button></div>
+  <div class="row"><label>Filters</label><button id="filters" type="button" role="combobox" aria-label="Filters" aria-controls="filter-list" aria-expanded="false">Filters</button></div>
+  <div class="row"><label for="customer">Customer</label><input id="customer" role="combobox" aria-controls="customer-list" aria-expanded="false" aria-autocomplete="list" autocomplete="off" placeholder="Type a name"></div>
+  <div class="row"><label>Pick a fruit <select id="wrapped"><option>Apple</option><option>Cherry</option></select></label></div>
+  <div class="row"><label for="city">City</label><select id="city"><option>Bangkok</option></select></div>
+  <div class="row"><button id="menu" type="button" aria-haspopup="true" aria-controls="menu-list">Actions</button></div>
+  <div class="row"><label for="hidden">Hidden</label><select id="hidden" hidden><option>One</option></select></div>
+  <div class="row"><label for="mui">City (MUI)</label><input id="mui" role="combobox" aria-controls="mui-listbox" aria-expanded="false" aria-autocomplete="list" autocomplete="off" placeholder="Choose a city"></div>
+  <div class="row"><label id="plan-label">Plan</label><button id="plan" type="button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="plan-label plan">Free</button></div>
+  <div class="row"><label for="tier">Tier</label><select id="tier"><option>Free</option><option>Pro</option><option disabled>Enterprise</option><optgroup label="Legacy" disabled><option>Classic</option></optgroup><option aria-disabled="true">Team</option><optgroup label="Beta" aria-disabled="true"><option>Labs</option><option aria-disabled="false">Preview</option></optgroup></select></div>
+  <div class="row"><label for="district">District</label><select id="district" aria-disabled="true"><option>Choose…</option><option>Bang Rak</option></select></div>
+  <div class="row"><button id="save" type="button">Save</button></div>
+  <div id="sidebar" data-state="closed"><button id="grow" type="button">Grow</button><ul id="grown"></ul></div>
+  <div id="banner"><button id="dismiss" type="button" data-state="closed">Dismiss</button></div>
+</main>
+<div role="dialog" id="pop" data-state="open"><button id="close-pop" type="button">Close</button></div>
+<span data-radix-focus-guard="" tabindex="0"></span><span data-radix-focus-guard="" tabindex="0"></span>
+<script>
+  window.picked = {};
+  const app = document.getElementById("app");
+
+  function portal(trigger, content) {
+    const wrap = document.createElement("div");
+    wrap.setAttribute("data-radix-popper-content-wrapper", "");
+    const r = trigger.getBoundingClientRect();
+    wrap.style.left = `${r.left + scrollX}px`;
+    wrap.style.top = `${r.bottom + scrollY + 4}px`;
+    wrap.append(content);
+    document.body.append(wrap);
+    return wrap;
+  }
+
+  /** Radix Select: opens on pointerdown, picks on pointerup, hides the rest of the page while open. */
+  function radixSelect(trigger, listId, names, key) {
+    let value = names.includes(trigger.textContent.trim()) ? trigger.textContent.trim() : "";
+    let open = null;
+    const close = () => {
+      if (!open) return;
+      open.remove();
+      open = null;
+      app.removeAttribute("aria-hidden");
+      document.body.style.pointerEvents = "";
+      trigger.setAttribute("aria-expanded", "false");
+      trigger.dataset.state = "closed";
+      trigger.focus();
+    };
+    const show = () => {
+      const list = document.createElement("div");
+      list.setAttribute("role", "listbox");
+      list.id = listId;
+      list.dataset.state = "open";
+      list.style.pointerEvents = "auto";
+      list.tabIndex = -1;
+      const viewport = document.createElement("div");
+      viewport.className = "viewport";
+      for (const name of names) {
+        const o = document.createElement("div");
+        o.setAttribute("role", "option");
+        o.tabIndex = -1;
+        o.dataset.state = name === value ? "checked" : "unchecked";
+        o.setAttribute("aria-selected", String(name === value));
+        o.innerHTML = `<span>${name}</span>`;
+        o.addEventListener("pointermove", () => { for (const x of viewport.children) delete x.dataset.highlighted; o.dataset.highlighted = ""; });
+        o.addEventListener("pointerup", () => {
+          value = name;
+          trigger.firstElementChild.textContent = name;
+          window.picked[key] = name;
+          close();
+        });
+        viewport.append(o);
+      }
+      list.append(viewport);
+      open = portal(trigger, list);
+      app.setAttribute("aria-hidden", "true");
+      document.body.style.pointerEvents = "none";
+      trigger.setAttribute("aria-expanded", "true");
+      trigger.dataset.state = "open";
+      list.focus();
+      viewport.querySelector("[data-state=checked]")?.scrollIntoView({ block: "nearest" });
+    };
+    trigger.addEventListener("pointerdown", (e) => { if (e.button === 0 && !open) { e.preventDefault(); show(); } });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+    document.addEventListener("pointerdown", (e) => { if (open && !open.contains(e.target) && !trigger.contains(e.target)) close(); });
+  }
+  radixSelect(document.getElementById("status"), "radix-:r1:", ["Pending", "Paid", "Shipped", "Refunded"], "status");
+  radixSelect(document.getElementById("country"), "radix-:r2:", Array.from({ length: 60 }, (_, i) => `Country ${i + 1}`), "country");
+
+  /** shadcn's combobox: a Popover holding cmdk. A second click on the chosen option clears it. */
+  (function combobox() {
+    const trigger = document.getElementById("category");
+    const names = ["Kitchen", "Garden", "Garage", "Bath", "Office", "ของใช้ในบ้าน", "กรุงเทพ\u200bมหานคร"];
+    let value = "";
+    let open = null;
+    const close = () => {
+      if (!open) return;
+      const leaving = open;
+      leaving.firstElementChild.dataset.state = "closed";
+      setTimeout(() => leaving.remove(), 150);
+      open = null;
+      trigger.setAttribute("aria-expanded", "false");
+      trigger.dataset.state = "closed";
+      trigger.focus();
+    };
+    const choose = (name) => {
+      value = name === value ? "" : name;
+      window.picked.category = value;
+      trigger.firstElementChild.textContent = value || "Select category...";
+      close();
+    };
+    const show = () => {
+      const dialog = document.createElement("div");
+      dialog.setAttribute("role", "dialog");
+      dialog.id = "radix-:r3:";
+      dialog.dataset.state = "open";
+      dialog.innerHTML = `<div cmdk-root=""><input cmdk-input="" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls=":r4:" placeholder="Search category..." autocomplete="off"><div cmdk-list="" role="listbox" id=":r4:" aria-label="Suggestions"><div cmdk-group=""></div></div></div>`;
+      const input = dialog.querySelector("input");
+      const group = dialog.querySelector("[cmdk-group]");
+      const render = () => {
+        const q = input.value.toLowerCase();
+        group.replaceChildren();
+        const shown = names.filter((n) => n.toLowerCase().includes(q));
+        shown.forEach((name, i) => {
+          const o = document.createElement("div");
+          o.setAttribute("cmdk-item", "");
+          o.setAttribute("role", "option");
+          o.setAttribute("aria-selected", String(i === 0));
+          o.dataset.selected = String(i === 0);
+          o.dataset.value = name;
+          o.innerHTML = `${name} <span class="check${name === value ? " on" : ""}" aria-hidden="true">✓</span>`;
+          o.addEventListener("pointermove", () => { for (const x of group.children) { x.setAttribute("aria-selected", String(x === o)); x.dataset.selected = String(x === o); } });
+          o.addEventListener("click", () => o.closest("[data-state=closed]") || choose(name));
+          group.append(o);
+        });
+        if (shown.length === 0) group.innerHTML = `<div cmdk-empty="" role="presentation">No category found.</div>`;
+      };
+      input.addEventListener("input", render);
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") group.querySelector("[aria-selected=true]")?.click();
+        if (e.key === "Escape") close();
+      });
+      render();
+      open = portal(trigger, dialog);
+      trigger.setAttribute("aria-expanded", "true");
+      trigger.dataset.state = "open";
+      input.focus();
+    };
+    trigger.addEventListener("click", () => (open ? close() : show()));
+    document.addEventListener("pointerdown", (e) => { if (open && !open.contains(e.target) && !trigger.contains(e.target)) close(); });
+  })();
+
+  (function stuck() {
+    const trigger = document.getElementById("priority");
+    let list = null;
+    trigger.addEventListener("click", () => {
+      if (list) return;
+      list = document.createElement("ul");
+      list.setAttribute("role", "listbox");
+      list.innerHTML = ["Low", "Normal", "High"].map((n) => `<li role="option" aria-selected="${n === "Normal"}">${n}</li>`).join("");
+      portal(trigger, list);
+      trigger.setAttribute("aria-expanded", "true");
+    });
+  })();
+
+  (function filters() {
+    const trigger = document.getElementById("filters");
+    let open = null;
+    trigger.addEventListener("click", () => {
+      if (open) return;
+      const list = document.createElement("div");
+      list.setAttribute("role", "listbox");
+      list.id = "filter-list";
+      list.innerHTML = ["Open", "Closed"].map((n) => `<div role="option">${n}</div>`).join("");
+      for (const o of list.children)
+        o.addEventListener("click", () => {
+          window.picked.filters = o.textContent;
+          trigger.textContent = "Filters (1)";
+          trigger.setAttribute("aria-expanded", "false");
+          open.remove();
+          open = null;
+        });
+      open = portal(trigger, list);
+      trigger.setAttribute("aria-expanded", "true");
+    });
+  })();
+
+  (function customer() {
+    const input = document.getElementById("customer");
+    const names = Array.from({ length: 100 }, (_, i) => `Customer ${i + 1}`);
+    const list = document.createElement("div");
+    list.setAttribute("role", "listbox");
+    list.id = "customer-list";
+    list.hidden = true;
+    portal(input, list);
+    const render = () => {
+      const q = input.value.toLowerCase();
+      list.innerHTML = names.filter((n) => n.toLowerCase().includes(q)).slice(0, 5).map((n, i) => `<div role="option" aria-selected="${i === 0}">${n}</div>`).join("");
+      list.hidden = false;
+      input.setAttribute("aria-expanded", "true");
+    };
+    input.addEventListener("focus", render);
+    input.addEventListener("input", render);
+    const hide = () => {
+      list.hidden = true;
+      input.setAttribute("aria-expanded", "false");
+    };
+    input.addEventListener("keydown", (e) => e.key === "Escape" && hide());
+    document.addEventListener("pointerdown", (e) => !input.contains(e.target) && !list.contains(e.target) && hide());
+    list.addEventListener("click", (e) => {
+      const o = e.target.closest("[role=option]");
+      if (!o) return;
+      input.value = window.picked.customer = o.textContent;
+      list.hidden = true;
+      input.setAttribute("aria-expanded", "false");
+    });
+  })();
+
+  /** MUI Autocomplete: the listbox is there only while the text matches something. */
+  (function mui() {
+    const input = document.getElementById("mui");
+    const names = ["Tokyo", "Osaka", "Kyoto", "Sapporo", "Nagoya", "Fukuoka"];
+    let list = null;
+    let empty = null;
+    const hide = () => {
+      list?.remove();
+      empty?.remove();
+      list = empty = null;
+      input.setAttribute("aria-expanded", "false");
+    };
+    const render = () => {
+      hide();
+      const q = input.value.toLowerCase();
+      const shown = names.filter((n) => n.toLowerCase().includes(q));
+      input.setAttribute("aria-expanded", "true");
+      const r = input.getBoundingClientRect();
+      const place = (e) => Object.assign(e.style, { position: "absolute", left: `${r.left + scrollX}px`, top: `${r.bottom + scrollY + 4}px` });
+      if (shown.length === 0) {
+        empty = document.createElement("div");
+        empty.className = "MuiAutocomplete-noOptions";
+        empty.textContent = "No options";
+        place(empty);
+        document.body.append(empty);
+        return;
+      }
+      list = document.createElement("ul");
+      list.setAttribute("role", "listbox");
+      list.id = "mui-listbox";
+      list.innerHTML = shown.map((n) => `<li role="option" aria-selected="${n === input.value}">${n}</li>`).join("");
+      place(list);
+      list.addEventListener("click", (e) => {
+        const o = e.target.closest("[role=option]");
+        if (!o) return;
+        input.value = window.picked.mui = o.textContent;
+        hide();
+      });
+      document.body.append(list);
+    };
+    input.addEventListener("focus", render);
+    input.addEventListener("input", render);
+    input.addEventListener("keydown", (e) => e.key === "Escape" && hide());
+    document.addEventListener("pointerdown", (e) => e.target !== input && !list?.contains(e.target) && hide());
+  })();
+
+  /** Headless UI Listbox: aria-controls only while open, aria-selected on the chosen option, data-focus on the active one. Team is also a Tooltip trigger. */
+  (function headless() {
+    const button = document.getElementById("plan");
+    const names = ["Free", "Pro", "Team"];
+    let list = null;
+    const close = () => {
+      list?.remove();
+      list = null;
+      button.setAttribute("aria-expanded", "false");
+      button.removeAttribute("aria-controls");
+    };
+    button.addEventListener("click", () => {
+      if (list) return close();
+      list = document.createElement("div");
+      list.setAttribute("role", "listbox");
+      list.id = "headlessui-listbox-options-:r9:";
+      list.tabIndex = 0;
+      const r = button.getBoundingClientRect();
+      Object.assign(list.style, { position: "absolute", left: `${r.left + scrollX}px`, top: `${r.bottom + scrollY + 4}px` });
+      list.innerHTML = names.map((n, i) => `<div role="option" id="headlessui-listbox-option-:r${i}:" aria-selected="${n === button.textContent}"${n === "Team" ? ' data-state="closed"' : ""}>${n}</div>`).join("");
+      list.addEventListener("pointermove", (e) => { for (const o of list.children) o.toggleAttribute("data-focus", o === e.target.closest("[role=option]")); });
+      list.addEventListener("click", (e) => {
+        const o = e.target.closest("[role=option]");
+        if (!o) return;
+        button.textContent = window.picked.plan = o.textContent;
+        close();
+      });
+      list.addEventListener("keydown", (e) => e.key === "Escape" && close());
+      document.body.append(list);
+      button.setAttribute("aria-expanded", "true");
+      button.setAttribute("aria-controls", list.id);
+      list.focus();
+    });
+    document.addEventListener("pointerdown", (e) => list && !list.contains(e.target) && e.target !== button && close());
+  })();
+
+  /** A popup closing as Radix closes one: marked closed, removed with its focus guards 120 ms later. */
+  document.getElementById("close-pop").addEventListener("click", () => {
+    const pop = document.getElementById("pop");
+    pop.dataset.state = "closed";
+    setTimeout(() => {
+      pop.remove();
+      document.querySelectorAll("[data-radix-focus-guard]").forEach((g) => g.remove());
+    }, 120);
+  });
+  /** A Collapsible at rest that keeps changing for 200 ms after the click. */
+  document.getElementById("grow").addEventListener("click", () => {
+    for (const ms of [0, 100, 200]) setTimeout(() => document.getElementById("grown").append(Object.assign(document.createElement("li"), { textContent: `row at ${ms} ms` })), ms);
+  });
+  /** A banner whose button is a Tooltip trigger at rest: it fades, then is removed 120 ms later. */
+  document.getElementById("dismiss").addEventListener("click", () => {
+    const banner = document.getElementById("banner");
+    banner.style.opacity = "0.5";
+    setTimeout(() => banner.remove(), 120);
+  });
+  document.getElementById("district").addEventListener("change", (e) => (window.picked.district = e.target.value));
+  document.getElementById("tier").addEventListener("change", (e) => (window.picked.tier = e.target.value));
+
+  document.getElementById("wrapped").addEventListener("change", (e) => (window.picked.wrapped = e.target.value));
+  document.getElementById("city").addEventListener("change", (e) => (window.picked.city = e.target.value));
+  document.getElementById("menu").addEventListener("click", () => (window.picked.menu = "opened"));
+  document.getElementById("fruit").addEventListener("change", (e) => (window.picked.fruit = e.target.value));
+  document.getElementById("sizes").addEventListener("change", (e) => (window.picked.sizes = [...e.target.selectedOptions].map((o) => o.value)));
+  document.getElementById("save").addEventListener("click", () => (window.picked.saved = true));
+</script>
+</body>
+</html>

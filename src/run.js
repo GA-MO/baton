@@ -10,7 +10,7 @@ import { cdpPort, ensureRunning } from "./browser.js";
 import { EXIT, BatonError } from "./errors.js";
 import { searchBookmarks, searchHistory } from "./imported.js";
 import { Run, StaleRefError } from "./runtime.js";
-import { finishUnneededSpaces } from "./space.js";
+import { finishUnneededSpaces, stopHeldLoads } from "./space.js";
 import { SelectorSyntaxError } from "./selectors.js";
 import { ensureDirs, batonHome, paths } from "./store.js";
 
@@ -23,6 +23,7 @@ const require = createRequire(import.meta.url);
 let chromium;
 const playwright = () => (chromium ??= /** @type {typeof import("playwright-core")} */ (require("playwright-core")).chromium);
 
+const CONNECT_GRACE = 2_000;
 const AsyncFunction = /** @type {FunctionConstructor} */ (Object.getPrototypeOf(async () => {}).constructor);
 /** Lines AsyncFunction puts before the script body, for mapping stack lines back to the script. */
 const PRELUDE_LINES = 2;
@@ -49,9 +50,7 @@ export async function runScript(code, options) {
     // failure to load shows again below, where it is reported.
     const endpoint = await ensureRunning(p, cdpPort(), playwright);
     await finishUnneededSpaces(p, endpoint.port).catch(() => []);
-    // noDefaults: leave download behavior and focus emulation of every tab alone; baton sets what it
-    // needs on its own pages only.
-    browser = await playwright().connectOverCDP(endpoint.wsUrl, { noDefaults: true, timeout: 15_000 });
+    browser = await connect(p, endpoint.wsUrl);
     if (options.files) fs.mkdirSync(options.files, { recursive: true, mode: 0o700 });
     const r = new Run(p, browser, await browser.newBrowserCDPSession(), { files: options.files });
     run = r;
@@ -82,6 +81,25 @@ export async function runScript(code, options) {
     await run?.dispose();
     await browser?.close().catch(() => {});
   }
+}
+
+/**
+ * Playwright's connect waits for every page to answer, and a page loading a document whose server has
+ * not answered answers nothing until it does.
+ * @param {import("./store.js").Paths} p @param {string} wsUrl @returns {Promise<import("playwright-core").Browser>}
+ */
+async function connect(p, wsUrl) {
+  // noDefaults: leave download behavior and focus emulation of every tab alone; baton sets what it
+  // needs on its own pages only.
+  const connecting = playwright().connectOverCDP(wsUrl, { noDefaults: true, timeout: 15_000 });
+  /** @type {NodeJS.Timeout | undefined} */
+  let timer;
+  const slow = new Promise((r) => (timer = setTimeout(r, CONNECT_GRACE, undefined)));
+  const connected = await Promise.race([connecting, slow]).finally(() => clearTimeout(timer));
+  if (connected) return connected;
+  for (const { id, label, url } of await stopHeldLoads(p, wsUrl).catch(() => []))
+    console.log(`[baton] page ${label} of task space ${id} was still loading a page whose server had not answered, and Chrome answers nothing about a page until that one arrives; baton stopped the load so this run could connect. It shows ${url}`);
+  return connecting;
 }
 
 /** @param {string} code @param {Record<string, unknown>} globals */
@@ -162,7 +180,9 @@ Exit code 5 is a hard stop: the user took the space over (with baton space) or s
   waitForFunction(fn, arg, { timeout?, polling? }) -> fn's truthy value
   waitForEvent("popup" | "download" | "dialog" | "filechooser", { timeout? }) -> Page | download | { type, message } | chooser
   click(sel, { button?, modifiers?, timeout? }) dblclick(sel) hover(sel) dragAndDrop(src, dst) fill(sel, value)
-  selectOption(sel, value | { label } | { index } | array | null) focus(sel) press(sel, key) setInputFiles(sel, paths) -> receipt
+  selectOption(sel, "Option name" | { label } | { value } | { index } | array | null) focus(sel) press(sel, key) setInputFiles(sel, paths) -> receipt
+    selectOption opens a custom dropdown (Radix Select, a combobox) and clicks the option by name in one call;
+    its receipt adds selected, unchanged: true when it was already chosen, confirmed: false when the page shows no sign or is still loading the page the pick opened
   waitForFileChooser() -> { setFiles(paths) }   close()   acceptDialog(text?) dismissDialog()
   evaluate(fn, arg) -> fn's value (fn runs in the page)
   fetch(url, { method?, headers?, body?, timeout?, saveAs? }) -> { ok, status, statusText, url, headers, body }
@@ -178,15 +198,20 @@ Inspection (logs cover the time since this run bound the page):
   metrics() -> { ttfb, fcp, lcp, cls, domContentLoaded, load, elements, nodes, listeners, jsHeapUsedMB, layouts, ... }
   mouse.click(x, y) -> receipt; mouse.move(x, y) down() up() wheel(dx, dy)
   keyboard.press(key) type(text) insertText(text) paste(text | { text, html }) -> receipt; keyboard.down(key) up(key)
-Receipt: { popups: [{ label, targetId }], dialog?: { type, message }, url?, title?, dialogs?, settled? };
+Receipt: { popups: [{ label, targetId }], dialog?: { type, message }, url?, title?, dialogs?, settled?, loading? };
   url, title and dialogs (visible role=dialog|alertdialog count) appear as { from, to } only when changed.
   goto reload click dblclick press selectOption dragAndDrop setInputFiles mouse.click keyboard.press
   wait until the requests they started have answered and the page is still for 0.15 s, at most 5 s:
   settled: { ms, busy? }; busy says why it was not still at 5 s. No waitForTimeout needed after them.
+  loading: the URL the action started loading whose server has not answered within its timeout; waitForURL() or goto().
 Error code "effect-unknown": the input was sent, then the action timed out or the page went away.
   It may or may not have taken effect. Check url() and snapshot() before acting; never blindly repeat a submit.
 Error code "not-actionable": nothing was sent. It says why (no match, all hidden, disabled, off screen,
-  covered by an overlay); fix the selector, e.g. scope it to the dialog, and try again.`,
+  covered by an overlay, no such option, a disabled option, not a dropdown); fix the selector, e.g. scope it to the dialog, and try again.
+Error code "page-loading": the page is loading a page whose server has not answered, and Chrome answers nothing
+  about it until then. waitForURL() keeps waiting; goto() loads another page.
+Error code "not-selected": selectOption clicked a dropdown and it did not respond: no options showed after opening,
+  or the option clicked was not taken. Snapshot before retrying.`,
     selectors: `@e12 (snapshot ref), text=Save (substring, any case), text="Save" (exact), loc=role:button[name='Save'],
 loc=role:link[name*='Sav'], loc=href:/settings, loc=css:.row, css=..., xpath=..., plain CSS,
 :has-text("..."), :text-is("..."), and "... >> nth=N" (N >= 0 or -1).

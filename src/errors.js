@@ -7,9 +7,11 @@ const EXIT_OF = /** @type {const} */ ({
   "not-found": EXIT.scriptError,
   "navigation-refused": EXIT.scriptError,
   "effect-unknown": EXIT.scriptError,
+  "not-selected": EXIT.scriptError,
   // Nothing was sent: fix the selector and try again.
   "not-actionable": EXIT.scriptError,
   "page-busy": EXIT.scriptError,
+  "page-loading": EXIT.scriptError,
   usage: EXIT.usage,
   "import-refused": EXIT.usage,
   "browser-unavailable": EXIT.browserUnavailable,

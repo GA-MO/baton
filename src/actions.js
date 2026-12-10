@@ -7,7 +7,7 @@ export const MAX_ACTIONS = 200;
 
 /** @typedef {import("./store.js").Paths} Paths */
 /** @typedef {{ x: number, y: number }} Point */
-/** @typedef {{ url?: { from: string, to: string }, title?: { from: string, to: string }, dialogs?: { from: number, to: number }, popups?: string[] }} LoggedReceipt */
+/** @typedef {{ url?: { from: string, to: string }, title?: { from: string, to: string }, dialogs?: { from: number, to: number }, popups?: string[], loading?: string }} LoggedReceipt */
 /**
  * `t` is when the call started. `outcome` is "ok" or the error's code. `cursor` is the viewport point
  * (CSS pixels) a pointer action aimed at.
@@ -96,5 +96,6 @@ export function loggedReceipt(r) {
   if (r.title) out.title = r.title;
   if (r.dialogs) out.dialogs = r.dialogs;
   if (r.popups.length) out.popups = r.popups.map((pp) => pp.label);
+  if (r.loading) out.loading = safeUrl(r.loading);
   return out;
 }

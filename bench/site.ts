@@ -52,6 +52,32 @@ r.querySelector('button').onclick=()=>{r.querySelector('#o').textContent='subscr
 <fieldset><legend>Speed</legend><label><input type="radio" name="s" value="std" checked> Standard</label><label><input type="radio" name="s" value="exp"> Express</label></fieldset>
 <button onclick="out.textContent=[country.value,agree.checked,document.querySelector('[name=s]:checked').value].join('|')">Review</button><p id="out"></p>`),
 
+  "/dropdowns.html": page("Dropdowns", `<style>.pop{position:absolute;background:#fff;border:1px solid #ccc;animation:in 150ms ease-out}@keyframes in{from{opacity:0;transform:scale(.95)}}</style><h1>Filters</h1>
+<button id="status" role="combobox" aria-label="Status" aria-controls="status-list" aria-expanded="false"><span>Pending</span></button>
+<button id="category" role="combobox" aria-label="Category" aria-controls="category-pop" aria-expanded="false" aria-haspopup="dialog"><span>Select category...</span></button>
+<button onclick="out.textContent=document.getElementById('status').textContent+'|'+document.getElementById('category').textContent">Review</button><p id="out"></p>
+<script>
+function dropdown(trigger, id, names, cmdk) {
+  let pop = null;
+  const close = () => { pop?.remove(); pop = null; trigger.setAttribute("aria-expanded", "false"); };
+  const pick = (n) => { const v = trigger.firstChild.textContent; trigger.firstChild.textContent = cmdk && v === n ? "Select category..." : n; close(); };
+  trigger.addEventListener("click", () => {
+    if (pop) return close();
+    pop = document.createElement("div"); pop.className = "pop"; pop.id = id;
+    if (cmdk) pop.setAttribute("role", "dialog");
+    const list = cmdk ? Object.assign(document.createElement("div"), { innerHTML: '<input cmdk-input role="combobox" aria-expanded="true" aria-controls="cl">' }) : pop;
+    const box = document.createElement("div"); box.setAttribute("role", "listbox"); if (cmdk) box.id = "cl";
+    for (const [i, n] of names.entries()) { const o = document.createElement("div"); o.setAttribute("role", "option"); o.textContent = n;
+      if (cmdk) { o.setAttribute("cmdk-item", ""); o.setAttribute("aria-selected", String(i === 0)); } else o.dataset.state = trigger.textContent === n ? "checked" : "unchecked";
+      o.onclick = () => pick(n); box.append(o); }
+    if (cmdk) { list.append(box); pop.append(list); } else { pop.setAttribute("role", "listbox"); pop.append(...box.childNodes); }
+    trigger.after(pop); trigger.setAttribute("aria-expanded", "true");
+  });
+}
+dropdown(document.getElementById("status"), "status-list", ["Pending", "Paid", "Shipped"], false);
+dropdown(document.getElementById("category"), "category-pop", ["Kitchen", "Garden", "Garage"], true);
+</script>`),
+
   "/editor.html": page("Editor", `<h1>Editor</h1><label>Title <input id="t"></label>
 <div id="ed" contenteditable="true" role="textbox" aria-label="Body" style="border:1px solid #ccc;min-height:60px"></div>
 <button onclick="out.textContent=t.value+' / '+ed.innerText">Preview</button><p id="out"></p>`),
