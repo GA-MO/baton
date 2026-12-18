@@ -52,7 +52,7 @@ function windows(pid) {
   /** @type {[number, number][]} */
   const changes = [];
   child.stdout.on("data", (d) => {
-    for (const l of String(d).trim().split("\n")) changes.push(/** @type {[number, number]} */ (l.split(" ").map(Number)));
+    for (const l of String(d).trim().split("\n")) changes.push(/** @type {[number, number]} */ (l.split(" ").slice(0, 2).map(Number)));
   });
   return { changes, now: () => changes.at(-1)?.[1] ?? -1, stop: () => child.kill() };
 }

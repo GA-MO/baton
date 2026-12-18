@@ -5,6 +5,7 @@ import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
+import zlib from "node:zlib";
 import WebSocket from "ws";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -151,4 +152,35 @@ export function cpuPercent(a, b, seconds, pick) {
   let used = 0;
   for (const [pid, v] of b) if (pick(pid, v.command)) used += v.secs - (a.get(pid)?.secs ?? 0);
   return Math.round((used / seconds) * 1000) / 10;
+}
+
+/** @param {string} b64 */
+export function pngPixels(b64) {
+  const png = Buffer.from(b64, "base64");
+  const width = png.readUInt32BE(16);
+  if (png[24] !== 8 || (png[25] !== 2 && png[25] !== 6) || png[28] !== 0) throw new Error(`pngPixels reads 8-bit RGB or RGBA without interlace, not depth ${png[24]} type ${png[25]} interlace ${png[28]}`);
+  const bpp = png[25] === 6 ? 4 : 3;
+  const idat = [];
+  for (let i = 8; i < png.length; ) {
+    const len = png.readUInt32BE(i);
+    if (png.toString("latin1", i + 4, i + 8) === "IDAT") idat.push(png.subarray(i + 8, i + 8 + len));
+    i += 12 + len;
+  }
+  const raw = zlib.inflateSync(Buffer.concat(idat));
+  const stride = width * bpp;
+  const rows = raw.length / (stride + 1);
+  const out = new Uint8Array(stride * rows);
+  for (let y = 0; y < rows; y++) {
+    const filter = raw[y * (stride + 1)];
+    for (let x = 0; x < stride; x++) {
+      const v = raw[y * (stride + 1) + 1 + x];
+      const a = x >= bpp ? out[y * stride + x - bpp] : 0;
+      const b = y > 0 ? out[(y - 1) * stride + x] : 0;
+      const c = x >= bpp && y > 0 ? out[(y - 1) * stride + x - bpp] : 0;
+      const p = a + b - c;
+      const paeth = Math.abs(p - a) <= Math.abs(p - b) && Math.abs(p - a) <= Math.abs(p - c) ? a : Math.abs(p - b) <= Math.abs(p - c) ? b : c;
+      out[y * stride + x] = (v + [0, a, b, (a + b) >> 1, paeth][filter]) & 255;
+    }
+  }
+  return out;
 }
