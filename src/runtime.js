@@ -1664,15 +1664,48 @@ export class Page {
     await this._logged({ action: "screenshot", target }, async () => {
       // The overlay is for the person watching; the agent's picture is of the page alone.
       await this._setOverlayAttr(OVERLAY_ATTR.shot, "1");
+      const stopDrawing = await this.#drawWhileMinimized();
       try {
         if (this.#emulation.viewport) return await this.#emulatedShot(file, loc, fullPage);
         if (!loc) return await pw.screenshot({ path: file, fullPage });
         return await loc.screenshot({ path: file }).catch((e) => Promise.reject(friendly(e, /** @type {string} */ (selector))));
       } finally {
+        await stopDrawing();
         await this._setOverlayAttr(OVERLAY_ATTR.shot, null);
       }
     });
     return file;
+  }
+
+  /**
+   * Chrome draws no frames for a minimized window, and a capture waits for one, so a screenshot of a
+   * page whose window the user minimized never returns. On Windows every agent window has a taskbar
+   * button, so a minimize is one click away. A screencast makes Chrome draw the page while it runs,
+   * without restoring the window or moving the foreground. Measured on Windows 11 with Chrome 159, a
+   * window minimized through `Browser.setWindowBounds`: `Page.captureScreenshot` did not return in 30 s
+   * without it, and returned in about 2 s with it, the foreground app unchanged, the window still
+   * minimized and an element hidden just before left out. Returns what ends the screencast.
+   * @returns {Promise<() => Promise<void>>}
+   */
+  async #drawWhileMinimized() {
+    const noop = async () => {};
+    const window = await this.#run.session.send("Browser.getWindowForTarget", { targetId: this.targetId }).catch(() => undefined);
+    if (/** @type {any} */ (window)?.bounds?.windowState !== "minimized") return noop;
+    const { cdp } = await this.#bind();
+    // Chrome sends at most two frames it has no ack for, then waits.
+    const ack = (/** @type {{ sessionId: number }} */ e) => void cdp.send("Page.screencastFrameAck", { sessionId: e.sessionId }).catch(() => {});
+    cdp.on("Page.screencastFrame", ack);
+    try {
+      // The frames themselves are not used: tiny ones cost the least.
+      await cdp.send("Page.startScreencast", { format: "jpeg", quality: 10, maxWidth: 64, maxHeight: 64 });
+    } catch {
+      cdp.off("Page.screencastFrame", ack);
+      return noop;
+    }
+    return async () => {
+      cdp.off("Page.screencastFrame", ack);
+      await cdp.send("Page.stopScreencast").catch(() => {});
+    };
   }
 
   /** @param {string} file @param {PwLocator | undefined} loc @param {boolean | undefined} fullPage */
